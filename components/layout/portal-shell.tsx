@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
   BedDouble,
   Building2,
   Calendar,
@@ -96,19 +96,16 @@ export function PortalShell({
 
             <Link
               href={rootHref}
-              className="flex items-center gap-2.5 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00685F]"
+              className="flex items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00685F]"
             >
-              <div className="flex size-10 items-center justify-center rounded-2xl border border-white/40 bg-[#00685F]/90 text-white shadow-md shadow-[#00685F]/20 backdrop-blur-md">
-                <Activity className="size-5" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-[15px] font-bold leading-tight text-[#0F172A]">
-                  MediWeb HMC
-                </span>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#003732]">
-                  {ROLE_LABELS[user.role]} Portal
-                </span>
-              </div>
+              <Image
+                src="/images/clienexa-logo.png"
+                alt="Clienexa — Hospital Management Software"
+                width={900}
+                height={327}
+                priority
+                className="h-10 w-auto object-contain sm:h-11"
+              />
             </Link>
           </div>
 
@@ -179,17 +176,13 @@ export function PortalShell({
           />
           <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-white/80 bg-white/85 shadow-2xl backdrop-blur-2xl">
             <div className="flex h-16 items-center justify-between border-b border-white/80 px-5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-9 items-center justify-center rounded-2xl bg-[#00685F] text-white shadow-md shadow-[#00685F]/20">
-                  <Activity className="size-4" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-[#0F172A]">MediWeb HMC</p>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#003732]">
-                    {ROLE_LABELS[user.role]} Portal
-                  </p>
-                </div>
-              </div>
+              <Image
+                src="/images/clienexa-logo.png"
+                alt="Clienexa — Hospital Management Software"
+                width={900}
+                height={327}
+                className="h-9 w-auto object-contain"
+              />
               <button
                 type="button"
                 aria-label="Close navigation menu"
@@ -251,7 +244,7 @@ export function PortalShell({
       {/* Minimal Frosted Footer */}
       <footer className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-white/60 px-4 py-5 text-xs text-[#475569] sm:px-6 lg:px-8">
         <span>
-          MediWeb HMC · {user.hospitalName ?? "30 km Connected Hospital Network"}
+          Clienexa · {user.hospitalName ?? "30 km Connected Hospital Network"}
         </span>
         <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#00685F]">
           <ShieldCheck className="size-3.5" />

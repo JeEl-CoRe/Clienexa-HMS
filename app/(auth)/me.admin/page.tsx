@@ -7,7 +7,7 @@ export default function AdminAccessPage(): React.JSX.Element {
       <InternalLoginForm
         username="/me.admin"
         title="Platform Administrator"
-        description="Sign in to oversee MediWeb HMC hospitals, verification decisions, and security audit logs."
+        description="Sign in to oversee Clienexa hospitals, verification decisions, and security audit logs."
       />
     </div>
   );

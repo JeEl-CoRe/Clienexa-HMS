@@ -1,6 +1,7 @@
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { Activity, ArrowLeft, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowLeft, MapPin, ShieldCheck } from "lucide-react";
 import { ConnectHospitalForm } from "@/components/hospital/connect-hospital-form";
 
 export default function ConnectHospitalPage(): React.JSX.Element {
@@ -8,18 +9,15 @@ export default function ConnectHospitalPage(): React.JSX.Element {
     <div className="min-h-screen text-copy-primary">
       <header className="glass-header sticky top-0 z-30">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-6 py-4">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex size-10 items-center justify-center rounded-2xl border border-white/40 bg-[#00685F]/90 text-white shadow-md shadow-[#00685F]/20">
-              <Activity className="size-5" />
-            </div>
-            <div>
-              <span className="text-sm font-bold text-[#0F172A]">
-                MediWeb HMC
-              </span>
-              <p className="font-mono text-[10px] font-medium uppercase tracking-wider text-[#475569]">
-                Hospital Network Onboarding
-              </p>
-            </div>
+          <Link href="/" className="flex items-center rounded-xl">
+            <Image
+              src="/images/clienexa-logo.png"
+              alt="Clienexa — Hospital Management Software"
+              width={900}
+              height={327}
+              priority
+              className="h-10 w-auto object-contain sm:h-11"
+            />
           </Link>
 
           <Link
@@ -46,7 +44,7 @@ export default function ConnectHospitalPage(): React.JSX.Element {
           </div>
           <h1 className="editorial-heading">
             Connect Your Hospital to{" "}
-            <span className="italic text-[#00685F]">MediWeb HMC.</span>
+            <span className="italic text-[#00685F]">Clienexa.</span>
           </h1>
           <p className="max-w-2xl text-sm text-[#475569]">
             Submit your medical license photo, hospital address, specialties,

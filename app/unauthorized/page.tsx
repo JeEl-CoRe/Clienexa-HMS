@@ -17,7 +17,7 @@ async function UnauthorizedContent(): Promise<React.JSX.Element> {
       </p>
       <h1 className="editorial-heading mt-1">Restricted Portal Area</h1>
       <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-        MediWeb HMC enforces strict role-based isolation.{" "}
+        Clienexa enforces strict role-based isolation.{" "}
         {user
           ? `Your account is verified as ${ROLE_LABELS[user.role]} and cannot access other role portals.`
           : "Sign in with an authorized account to access this workspace."}

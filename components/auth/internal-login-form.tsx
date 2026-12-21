@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -63,7 +64,15 @@ export function InternalLoginForm({
 
   return (
     <div className="glass-card w-full max-w-md space-y-5 p-7">
-      <header className="space-y-2">
+      <header className="space-y-2.5">
+        <Image
+          src="/images/clienexa-logo.png"
+          alt="Clienexa — Hospital Management Software"
+          width={900}
+          height={327}
+          priority
+          className="h-10 w-auto object-contain"
+        />
         <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#00685F]/30 bg-[#E6F4F1]/80 px-3 py-1 font-mono text-[11px] font-medium text-[#003732]">
           <ShieldCheck className="size-3.5 text-[#00685F]" />
           RESTRICTED HANDLER ACCESS

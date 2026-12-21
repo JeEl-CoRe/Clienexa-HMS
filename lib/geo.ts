@@ -90,7 +90,7 @@ export async function geocodeAddress(
     const response = await fetch(url.toString(), {
       headers: {
         Accept: "application/json",
-        "User-Agent": "MediWeb-HMC/1.0 (hospital-onboarding)",
+        "User-Agent": "Clienexa/1.0 (hospital-onboarding)",
       },
       signal: AbortSignal.timeout(6000),
       cache: "no-store",
@@ -151,7 +151,7 @@ export async function reverseGeocodeCoordinates(
     const response = await fetch(url.toString(), {
       headers: {
         Accept: "application/json",
-        "User-Agent": "MediWeb-HMC/1.0 (patient-location-lookup)",
+        "User-Agent": "Clienexa/1.0 (patient-location-lookup)",
       },
       signal: AbortSignal.timeout(5000),
       cache: "no-store",

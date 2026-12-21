@@ -22,9 +22,9 @@ const splineSansMono = Spline_Sans_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MediWeb HMC — Connected Hospital Care",
+  title: "Clienexa — Hospital Management Software",
   description:
-    "Role-isolated hospital management platform connecting patients, doctors, receptionists, and pharmacies across a 30 km hospital network.",
+    "Clienexa role-isolated hospital management software connecting patients, doctors, receptionists, and pharmacies across a 30 km hospital network.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

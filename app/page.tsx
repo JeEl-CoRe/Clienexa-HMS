@@ -1,7 +1,7 @@
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Activity, Building2 } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { AuthPanel } from "@/components/auth/auth-panel";
 
 export default function HomePage(): React.JSX.Element {
@@ -33,19 +33,16 @@ export default function HomePage(): React.JSX.Element {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
           <Link
             href="/"
-            className="flex items-center gap-2.5 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00685F]"
+            className="flex items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00685F]"
           >
-            <div className="flex size-10 items-center justify-center rounded-2xl border border-white/40 bg-[#00685F]/90 text-white shadow-md shadow-[#00685F]/20 backdrop-blur-md">
-              <Activity className="size-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-[16px] font-bold leading-tight text-[#0F172A]">
-                MediWeb HMC
-              </span>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
-                Hospital Management OS
-              </span>
-            </div>
+            <Image
+              src="/images/clienexa-logo.png"
+              alt="Clienexa — Hospital Management Software"
+              width={900}
+              height={327}
+              priority
+              className="h-11 w-auto object-contain sm:h-12"
+            />
           </Link>
 
           <div className="flex flex-wrap items-center gap-2.5">

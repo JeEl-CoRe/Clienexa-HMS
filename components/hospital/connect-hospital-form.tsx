@@ -397,7 +397,7 @@ export function ConnectHospitalForm(): React.JSX.Element {
               href="/"
               className="inline-flex h-10 items-center rounded-xl bg-brand px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-brand/90"
             >
-              Return to MediWeb Home
+              Return to Clienexa Home
             </Link>
           </div>
         </CardContent>

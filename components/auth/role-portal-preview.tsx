@@ -1,7 +1,7 @@
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
-  Activity,
   Building2,
   CheckCircle2,
   Lock,
@@ -36,19 +36,19 @@ async function RolePortalContent({
       <header className="border-b border-surface-border bg-surface/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-xl border border-brand/30 bg-accent-dim text-brand">
-              <Activity className="size-5" />
-            </div>
+            <Image
+              src="/images/clienexa-logo.png"
+              alt="Clienexa — Hospital Management Software"
+              width={900}
+              height={327}
+              priority
+              className="h-10 w-auto object-contain"
+            />
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold tracking-tight text-copy-primary">
-                  MediWeb HMC
-                </span>
-                <span className="rounded-lg border border-brand/30 bg-accent-dim px-2 py-0.5 font-mono text-[11px] font-medium text-brand">
-                  {ROLE_LABELS[role].toUpperCase()} PORTAL
-                </span>
-              </div>
-              <p className="text-xs text-copy-muted">{subtitle}</p>
+              <span className="rounded-lg border border-brand/30 bg-accent-dim px-2 py-0.5 font-mono text-[11px] font-medium text-brand">
+                {ROLE_LABELS[role].toUpperCase()} PORTAL
+              </span>
+              <p className="mt-0.5 text-xs text-copy-muted">{subtitle}</p>
             </div>
           </div>
 

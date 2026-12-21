@@ -242,7 +242,7 @@ export function MyselfProfile({
           <Sparkles className="mt-0.5 size-5 shrink-0 text-[#00685F]" />
           <div className="space-y-1">
             <p className="font-extrabold text-[#0F172A]">
-              Welcome to MediWeb! Complete your About Me profile to get started.
+              Welcome to Clienexa! Complete your About Me profile to get started.
             </p>
             <p className="text-xs font-medium text-[#475569] sm:text-sm">
               Your email (<strong className="font-mono text-[#003732]">{profile.email}</strong>) is automatically fetched from your login. Please fill in your{" "}
@@ -498,7 +498,7 @@ export function MyselfProfile({
               </>
             ) : isOnboarding ? (
               <>
-                <span>Save &amp; Continue to MediWeb</span>
+                <span>Save &amp; Continue to Clienexa</span>
                 <ArrowRight className="size-4" />
               </>
             ) : (
