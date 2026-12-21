@@ -166,7 +166,15 @@ async function main(): Promise<void> {
     throw new Error("DATABASE_URL environment variable is required to seed.");
   }
 
-  const adapter = new PrismaPg({ connectionString });
+  const isCloudPostgres =
+    connectionString.includes("supabase.") ||
+    connectionString.includes("neon.tech") ||
+    connectionString.includes("sslmode=require");
+
+  const adapter = new PrismaPg({
+    connectionString,
+    ...(isCloudPostgres ? { ssl: { rejectUnauthorized: false } } : {}),
+  });
   const prisma = new PrismaClient({ adapter });
 
   try {

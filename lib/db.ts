@@ -11,12 +11,18 @@ function createPrismaClient(): PrismaClient {
     throw new Error("DATABASE_URL environment variable is not set.");
   }
 
-  const adapter = new PrismaPg({ connectionString });
+  const isCloudPostgres =
+    connectionString.includes("supabase.") ||
+    connectionString.includes("neon.tech") ||
+    connectionString.includes("sslmode=require");
+
+  const adapter = new PrismaPg({
+    connectionString,
+    max: process.env.NODE_ENV === "production" ? 5 : 10,
+    ...(isCloudPostgres ? { ssl: { rejectUnauthorized: false } } : {}),
+  });
   return new PrismaClient({ adapter });
 }
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-}
+globalForPrisma.prisma = prisma;
