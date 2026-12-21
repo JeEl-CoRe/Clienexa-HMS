@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
@@ -167,11 +168,17 @@ export async function resolveSessionFromCookieValue(
   };
 }
 
+const getCachedVerifiedSession = cache(
+  async (): Promise<AuthenticatedUser | null> => {
+    const cookieStore = await cookies();
+    const cookieValue = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    return resolveSessionFromCookieValue(cookieValue);
+  }
+);
+
 export async function getVerifiedSession(): Promise<AuthenticatedUser | null> {
   await io();
-  const cookieStore = await cookies();
-  const cookieValue = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  return resolveSessionFromCookieValue(cookieValue);
+  return getCachedVerifiedSession();
 }
 
 export async function revokeCurrentSession(): Promise<AuthenticatedUser | null> {
