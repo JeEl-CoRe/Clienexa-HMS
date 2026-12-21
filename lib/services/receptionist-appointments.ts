@@ -57,6 +57,8 @@ export interface ReceptionistAppointmentItem {
     phone: string | null;
     age: number | null;
     gender: string | null;
+    bloodGroup: string | null;
+    allergies: string | null;
   };
   vitals: AppointmentVitalsInfo;
   doctor: {
@@ -149,6 +151,8 @@ export async function listHospitalAppointments(
             select: {
               dateOfBirth: true,
               gender: true,
+              bloodGroup: true,
+              allergies: true,
               vitalBp: true,
               vitalPulse: true,
               vitalWeightKg: true,
@@ -220,6 +224,8 @@ export async function listHospitalAppointments(
       phone: row.patient.phone,
       age: computeAgeFromDob(row.patient.patientProfile?.dateOfBirth),
       gender: row.patient.patientProfile?.gender ?? null,
+      bloodGroup: row.patient.patientProfile?.bloodGroup ?? null,
+      allergies: row.patient.patientProfile?.allergies ?? null,
     },
     vitals: {
       bp: row.patient.patientProfile?.vitalBp ?? null,
@@ -394,6 +400,8 @@ export async function createManualWalkInAppointment(params: {
             select: {
               dateOfBirth: true,
               gender: true,
+              bloodGroup: true,
+              allergies: true,
               vitalBp: true,
               vitalPulse: true,
               vitalWeightKg: true,
@@ -466,6 +474,8 @@ export async function createManualWalkInAppointment(params: {
         phone: created.patient.phone,
         age: computeAgeFromDob(created.patient.patientProfile?.dateOfBirth),
         gender: created.patient.patientProfile?.gender ?? null,
+        bloodGroup: created.patient.patientProfile?.bloodGroup ?? null,
+        allergies: created.patient.patientProfile?.allergies ?? null,
       },
       vitals: {
         bp: created.patient.patientProfile?.vitalBp ?? null,
