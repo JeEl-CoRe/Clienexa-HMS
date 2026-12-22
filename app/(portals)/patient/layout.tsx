@@ -39,7 +39,7 @@ export default function PatientPortalLayout({
           fill
           priority
           sizes="100vw"
-          className="object-cover object-center opacity-25"
+          className="object-cover object-center opacity-15"
         />
       </div>
 
