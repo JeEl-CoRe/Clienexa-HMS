@@ -1,4 +1,5 @@
 import * as React from "react";
+import Image from "next/image";
 import { AuthenticatedPortalLayout } from "@/components/layout/authenticated-portal-layout";
 import { PatientOnboardingGate } from "@/components/patient/patient-onboarding-gate";
 import { requireRole } from "@/lib/auth/guards";
@@ -26,14 +27,31 @@ export default function PatientPortalLayout({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <AuthenticatedPortalLayout requiredRole="PATIENT">
-      <React.Suspense
-        fallback={
-          <div className="glass-card h-64 animate-pulse" />
-        }
+    <>
+      {/* Full-viewport fixed background photo across the entire Patient Portal (40% opacity) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
-        <PatientProfileGuard>{children}</PatientProfileGuard>
-      </React.Suspense>
-    </AuthenticatedPortalLayout>
+        <Image
+          src="/images/patient-portal-bg.jpg"
+          alt=""
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover object-center opacity-40"
+        />
+      </div>
+
+      <AuthenticatedPortalLayout requiredRole="PATIENT">
+        <React.Suspense
+          fallback={
+            <div className="glass-card h-64 animate-pulse" />
+          }
+        >
+          <PatientProfileGuard>{children}</PatientProfileGuard>
+        </React.Suspense>
+      </AuthenticatedPortalLayout>
+    </>
   );
 }
