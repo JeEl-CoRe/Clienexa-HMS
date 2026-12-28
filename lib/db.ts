@@ -27,5 +27,21 @@ function createPrismaClient(): PrismaClient {
   return new PrismaClient({ adapter });
 }
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+function isPrismaClientCurrent(
+  client: PrismaClient | undefined
+): client is PrismaClient {
+  return (
+    client !== undefined &&
+    "hospitalBed" in client &&
+    "bedBooking" in client &&
+    "billSetting" in client &&
+    "bill" in client &&
+    "billItem" in client &&
+    "payment" in client
+  );
+}
+
+export const prisma = isPrismaClientCurrent(globalForPrisma.prisma)
+  ? globalForPrisma.prisma
+  : createPrismaClient();
 globalForPrisma.prisma = prisma;

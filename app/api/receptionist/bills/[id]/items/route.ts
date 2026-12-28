@@ -1,0 +1,69 @@
+import { NextResponse } from "next/server";
+import { verifySameOrigin } from "@/lib/auth/csrf";
+import { requireApiRole } from "@/lib/auth/guards";
+import { addBillLineItem } from "@/lib/services/billing";
+import { addBillItemSchema } from "@/lib/validators/billing";
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+): Promise<NextResponse> {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json(
+      { error: "Invalid request origin" },
+      { status: 403 }
+    );
+  }
+
+  const guard = await requireApiRole(["RECEPTIONIST"]);
+  if (!guard.ok) return guard.response;
+
+  if (!guard.user.hospitalId) {
+    return NextResponse.json(
+      { error: "Receptionist account is not linked to a hospital." },
+      { status: 400 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const parsed = addBillItemSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid charge item" },
+      { status: 400 }
+    );
+  }
+
+  const { id } = await context.params;
+  try {
+    const bill = await addBillLineItem({
+      billId: id,
+      hospitalId: guard.user.hospitalId,
+      input: parsed.data,
+    });
+    return NextResponse.json({ bill }, { status: 201 });
+  } catch (error: unknown) {
+    if (error instanceof Error) {
+      if (error.message === "BILL_NOT_FOUND") {
+        return NextResponse.json({ error: "Bill not found." }, { status: 404 });
+      }
+      if (error.message === "BILL_LOCKED") {
+        return NextResponse.json(
+          { error: "Final or cancelled bills are locked and cannot be edited." },
+          { status: 409 }
+        );
+      }
+    }
+    console.error("Add bill item error:", error);
+    return NextResponse.json(
+      { error: "Unable to add charge item right now." },
+      { status: 500 }
+    );
+  }
+}

@@ -71,6 +71,12 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       icon: "users",
       description: "Full clinical history, reports, and past visits",
     },
+    {
+      label: "Emergency Bed",
+      href: "/doctor/emergency-beds",
+      icon: "bed-double",
+      description: "Immediate emergency and ICU bed booking & transfers",
+    },
   ],
   RECEPTIONIST: [
     {
@@ -86,10 +92,28 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       description: "Hospital patient directory and past visit history",
     },
     {
+      label: "Bed Booking",
+      href: "/receptionist/bed-booking",
+      icon: "bed-double",
+      description: "Routine admission bed booking, transfer, discharge & cancel",
+    },
+    {
       label: "Bed Pricing",
       href: "/receptionist/beds",
-      icon: "bed-double",
-      description: "Update per-day bed prices and live availability",
+      icon: "building",
+      description: "Update per-day bed prices and ward capacity",
+    },
+    {
+      label: "Billing",
+      href: "/receptionist/billing",
+      icon: "file-text",
+      description: "Provisional & final inpatient bills, GST, payments & discharge",
+    },
+    {
+      label: "Bill Settings",
+      href: "/receptionist/bill-settings",
+      icon: "clipboard-list",
+      description: "Logo, hospital info, GSTIN, service rates, GST rates & live preview",
     },
   ],
   PHARMACY: [

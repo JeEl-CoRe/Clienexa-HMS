@@ -98,3 +98,21 @@ export function deriveBedCategoryStatus(counts: {
   }
   return "OCCUPIED";
 }
+
+export function formatPhysicalBedNumber(
+  type: BedCategoryType,
+  indexOneBased: number
+): string {
+  switch (type) {
+    case "GENERAL":
+      return `G-${100 + indexOneBased}`;
+    case "SEMI_PRIVATE":
+      return `SP-${200 + indexOneBased}`;
+    case "PRIVATE":
+      return `P-${300 + indexOneBased}`;
+    case "ICU":
+      return `ICU-${String(indexOneBased).padStart(2, "0")}`;
+    case "EMERGENCY":
+      return `EMG-${String(indexOneBased).padStart(2, "0")}`;
+  }
+}

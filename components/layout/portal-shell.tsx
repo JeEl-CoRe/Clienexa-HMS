@@ -81,7 +81,7 @@ export function PortalShell({
   return (
     <div className="relative flex min-h-screen flex-col text-copy-primary">
       {/* Stitch Sticky Clear-Glass Top Navigation */}
-      <header className="glass-header sticky top-0 z-30">
+      <header className="glass-header sticky top-0 z-30 print:hidden">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           {/* Brand + Portal Identity */}
           <div className="flex items-center gap-3">
@@ -237,12 +237,12 @@ export function PortalShell({
       )}
 
       {/* Main Content Workspace */}
-      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
+      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-6 lg:px-8 lg:py-9 print:max-w-none print:p-0">
         {children}
       </main>
 
       {/* Minimal Frosted Footer */}
-      <footer className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-white/60 px-4 py-5 text-xs text-[#475569] sm:px-6 lg:px-8">
+      <footer className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-white/60 px-4 py-5 text-xs text-[#475569] sm:px-6 lg:px-8 print:hidden">
         <span>
           Clienexa · {user.hospitalName ?? "30 km Connected Hospital Network"}
         </span>
