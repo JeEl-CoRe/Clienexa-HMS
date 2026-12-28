@@ -7,7 +7,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  BedDouble,
   Building2,
   Calendar,
   CheckCircle2,
@@ -28,7 +27,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useLiveSync } from "@/lib/hooks/use-live-sync";
 import type { DoctorQueuePreview } from "@/lib/services/doctor-queue";
@@ -39,18 +37,7 @@ interface HospitalDetailClientProps {
   hospital: HospitalDetailData;
 }
 
-type BookingTarget =
-  | { kind: "DOCTOR"; doctor: HospitalDetailData["doctors"][number] }
-  | { kind: "BED"; bed: HospitalDetailData["beds"][number] };
-
-const BED_TYPES = [
-  "ALL",
-  "GENERAL",
-  "SEMI_PRIVATE",
-  "PRIVATE",
-  "ICU",
-  "EMERGENCY",
-] as const;
+type DoctorItem = HospitalDetailData["doctors"][number];
 
 function getTodayDateString(): string {
   const now = new Date();
@@ -74,9 +61,9 @@ export function HospitalDetailClient({
   const router = useRouter();
   const [hospital, setHospital] =
     React.useState<HospitalDetailData>(initialHospital);
-  const [bedTypeFilter, setBedTypeFilter] = React.useState<string>("ALL");
-  const [bookingTarget, setBookingTarget] =
-    React.useState<BookingTarget | null>(null);
+  const [selectedDoctor, setSelectedDoctor] = React.useState<DoctorItem | null>(
+    null
+  );
 
   const syncHospital = React.useCallback(async (): Promise<void> => {
     const res = await fetch(`/api/hospitals/${initialHospital.id}`, {
@@ -95,7 +82,6 @@ export function HospitalDetailClient({
   });
 
   const [dateValue, setDateValue] = React.useState<string>(getTodayDateString);
-  const [slotValue, setSlotValue] = React.useState<string>("09:00");
   const [reason, setReason] = React.useState<string>("");
   const [notes, setNotes] = React.useState<string>("");
   const [submitting, setSubmitting] = React.useState<boolean>(false);
@@ -128,23 +114,7 @@ export function HospitalDetailClient({
     [initialHospital.id]
   );
 
-  const filteredBeds =
-    bedTypeFilter === "ALL"
-      ? hospital.beds
-      : hospital.beds.filter((b) => b.type === bedTypeFilter);
-
-  const availableBedCount = hospital.beds.reduce(
-    (sum, b) => sum + b.availableCount,
-    0
-  );
-  const totalBedCount = hospital.beds.reduce(
-    (sum, b) => sum + b.totalCount,
-    0
-  );
-
-  function openDoctorBooking(
-    doctor: HospitalDetailData["doctors"][number]
-  ): void {
+  function openDoctorBooking(doctor: DoctorItem): void {
     const today = getTodayDateString();
     setError(null);
     setConfirmedBooking(null);
@@ -160,61 +130,36 @@ export function HospitalDetailClient({
       estimatedTurnIso: null,
       isToday: true,
     });
-    setBookingTarget({ kind: "DOCTOR", doctor });
+    setSelectedDoctor(doctor);
     void fetchDoctorQueue(doctor.id, today);
-  }
-
-  function openBedBooking(bed: HospitalDetailData["beds"][number]): void {
-    setError(null);
-    setConfirmedBooking(null);
-    setQueuePreview(null);
-    setDateValue(getTodayDateString());
-    setSlotValue("09:00");
-    setReason("");
-    setNotes("");
-    setBookingTarget({ kind: "BED", bed });
   }
 
   async function handleConfirmBooking(
     event: React.FormEvent<HTMLFormElement>
   ): Promise<void> {
     event.preventDefault();
-    if (!bookingTarget) return;
+    if (!selectedDoctor) return;
 
     setError(null);
     setSubmitting(true);
 
     try {
       const isBookingToday = dateValue === getTodayDateString();
-      const scheduledIso =
-        bookingTarget.kind === "DOCTOR"
-          ? isBookingToday
-            ? new Date().toISOString()
-            : `${dateValue}T09:00:00.000Z`
-          : new Date(`${dateValue}T${slotValue}:00`).toISOString();
-      const payload =
-        bookingTarget.kind === "DOCTOR"
-          ? {
-              type: "DOCTOR",
-              hospitalId: hospital.id,
-              doctorId: bookingTarget.doctor.id,
-              scheduledAt: scheduledIso,
-              reason,
-              notes,
-            }
-          : {
-              type: "BED",
-              hospitalId: hospital.id,
-              bedId: bookingTarget.bed.id,
-              scheduledAt: scheduledIso,
-              reason,
-              notes,
-            };
+      const scheduledIso = isBookingToday
+        ? new Date().toISOString()
+        : `${dateValue}T09:00:00.000Z`;
 
       const res = await fetch("/api/appointments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          type: "DOCTOR",
+          hospitalId: hospital.id,
+          doctorId: selectedDoctor.id,
+          scheduledAt: scheduledIso,
+          reason,
+          notes,
+        }),
       });
       const data = (await res.json()) as {
         appointment?: PatientAppointmentItem;
@@ -250,7 +195,7 @@ export function HospitalDetailClient({
           isSyncing={isSyncing}
           lastSyncedAt={lastSyncedAt}
           onSyncNow={syncNow}
-          label="Live Bed Availability"
+          label="Live Queue Status"
         />
       </div>
 
@@ -272,21 +217,11 @@ export function HospitalDetailClient({
             )}
           </div>
 
-          <div className="flex gap-2.5">
-            <div className="glass-inset px-4 py-2.5 text-center">
-              <p className="text-[11px] font-bold text-[#475569]">Doctors</p>
-              <p className="font-heading text-2xl font-semibold tabular-nums text-[#0F172A]">
-                {hospital.doctors.length}
-              </p>
-            </div>
-            <div className="glass-inset px-4 py-2.5 text-center">
-              <p className="text-[11px] font-bold text-[#475569]">
-                Available Beds
-              </p>
-              <p className="font-heading text-2xl font-semibold tabular-nums text-[#00685F]">
-                {availableBedCount}/{totalBedCount}
-              </p>
-            </div>
+          <div className="glass-inset px-5 py-2.5 text-center">
+            <p className="text-[11px] font-bold text-[#475569]">Doctors</p>
+            <p className="font-heading text-2xl font-semibold tabular-nums text-[#0F172A]">
+              {hospital.doctors.length}
+            </p>
           </div>
         </div>
 
@@ -315,180 +250,90 @@ export function HospitalDetailClient({
         </div>
       </div>
 
-      {/* Tabs: Doctors vs Hospital Beds */}
-      <Tabs defaultValue="doctors" className="w-full space-y-5">
-        <TabsList className="grid h-11 w-full max-w-md grid-cols-2 rounded-full border border-white/80 bg-white/30 p-1 backdrop-blur-lg">
-          <TabsTrigger
-            value="doctors"
-            className="rounded-full text-xs font-bold text-[#475569] data-[state=active]:bg-white/80 data-[state=active]:text-[#0F172A] data-[state=active]:shadow-sm"
-          >
-            <Stethoscope className="size-3.5" />
-            Book Doctor ({hospital.doctors.length})
-          </TabsTrigger>
-          <TabsTrigger
-            value="beds"
-            className="rounded-full text-xs font-bold text-[#475569] data-[state=active]:bg-white/80 data-[state=active]:text-[#0F172A] data-[state=active]:shadow-sm"
-          >
-            <BedDouble className="size-3.5" />
-            Book Bed ({availableBedCount} Open)
-          </TabsTrigger>
-        </TabsList>
+      {/* Doctors Consultation Booking Section */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Stethoscope className="size-5 text-[#00685F]" />
+          <h2 className="font-sans text-lg font-extrabold tracking-tight text-[#0F172A]">
+            Book Doctor Consultation ({hospital.doctors.length})
+          </h2>
+        </div>
 
-        {/* DOCTORS TAB */}
-        <TabsContent value="doctors">
-          {hospital.doctors.length === 0 ? (
-            <div className="glass-card px-6 py-12 text-center text-sm text-[#475569]">
-              No doctors have registered at this hospital yet. You can still
-              book an inpatient bed in the Hospital Beds tab.
-            </div>
-          ) : (
-            <div className="grid gap-5 md:grid-cols-2">
-              {hospital.doctors.map((doctor) => (
-                <article
-                  key={doctor.id}
-                  className="glass-card flex flex-col justify-between gap-4 p-6"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-lg font-bold text-[#0F172A]">
-                        {doctor.name}
-                      </h3>
-                      <p className="text-xs font-bold text-[#00685F]">
-                        {doctor.specialization}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#475569]">
-                        {doctor.qualification}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-[#00685F]/25 bg-[#E6F4F1]/80 px-3.5 py-2 text-right">
-                      <p className="text-[10px] font-bold text-[#475569]">
-                        Consultation
-                      </p>
-                      <p className="font-mono text-sm font-semibold text-[#003732]">
-                        ₹{doctor.consultationFee}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 text-xs">
-                    <p className="flex items-center gap-1.5 text-[#475569]">
-                      <Calendar className="size-3.5 text-[#00685F]" />
-                      OPD Days: {doctor.availableDays.join(", ")}
-                    </p>
-                    <div className="glass-inset flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-                      <span className="flex items-center gap-1.5 text-[#475569]">
-                        <Users className="size-3.5 text-[#00685F]" />
-                        <span>
-                          Today&apos;s Queue:{" "}
-                          <strong className="font-mono text-[#0F172A]">
-                            {doctor.todayQueueCount} ahead
-                          </strong>
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-1 font-mono text-[11px] font-semibold text-[#00685F]">
-                        <Clock className="size-3" />
-                        {formatWaitLabel(doctor.todayEstimatedWaitMinutes)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => openDoctorBooking(doctor)}
-                    className="glass-btn-primary h-10 w-full px-5 text-sm"
-                  >
-                    Book Doctor Appointment
-                  </button>
-                </article>
-              ))}
-            </div>
-          )}
-        </TabsContent>
-
-        {/* BEDS TAB */}
-        <TabsContent value="beds" className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {BED_TYPES.map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setBedTypeFilter(type)}
-                className={`px-3.5 py-1.5 text-xs ${
-                  bedTypeFilter === type
-                    ? "glass-pill-active"
-                    : "glass-pill-idle"
-                }`}
+        {hospital.doctors.length === 0 ? (
+          <div className="glass-card px-6 py-12 text-center text-sm text-[#475569]">
+            No doctors have registered at this hospital yet. Please check back
+            later or contact the hospital front desk.
+          </div>
+        ) : (
+          <div className="grid gap-5 md:grid-cols-2">
+            {hospital.doctors.map((doctor) => (
+              <article
+                key={doctor.id}
+                className="glass-card flex flex-col justify-between gap-4 p-6"
               >
-                {type === "ALL" ? "All Bed Types" : type.replace("_", " ")}
-              </button>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-lg font-bold text-[#0F172A]">
+                      {doctor.name}
+                    </h3>
+                    <p className="text-xs font-bold text-[#00685F]">
+                      {doctor.specialization}
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#475569]">
+                      {doctor.qualification}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#00685F]/25 bg-[#E6F4F1]/80 px-3.5 py-2 text-right">
+                    <p className="text-[10px] font-bold text-[#475569]">
+                      Consultation
+                    </p>
+                    <p className="font-mono text-sm font-semibold text-[#003732]">
+                      ₹{doctor.consultationFee}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 text-xs">
+                  <p className="flex items-center gap-1.5 text-[#475569]">
+                    <Calendar className="size-3.5 text-[#00685F]" />
+                    OPD Days: {doctor.availableDays.join(", ")}
+                  </p>
+                  <div className="glass-inset flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                    <span className="flex items-center gap-1.5 text-[#475569]">
+                      <Users className="size-3.5 text-[#00685F]" />
+                      <span>
+                        Today&apos;s Queue:{" "}
+                        <strong className="font-mono text-[#0F172A]">
+                          {doctor.todayQueueCount} ahead
+                        </strong>
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-1 font-mono text-[11px] font-semibold text-[#00685F]">
+                      <Clock className="size-3" />
+                      {formatWaitLabel(doctor.todayEstimatedWaitMinutes)}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openDoctorBooking(doctor)}
+                  className="glass-btn-primary h-10 w-full px-5 text-sm"
+                >
+                  Book Doctor Appointment
+                </button>
+              </article>
             ))}
           </div>
+        )}
+      </section>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredBeds.map((bed) => {
-              const isAvailable = bed.availableCount > 0;
-              return (
-                <article
-                  key={bed.id}
-                  className="glass-card flex flex-col justify-between gap-4 p-5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-base font-bold text-[#0F172A]">
-                        {bed.label}
-                      </p>
-                      <p className="text-xs text-[#475569]">
-                        {bed.ward ?? bed.label} · {bed.totalCount} total beds
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
-                        isAvailable
-                          ? "border-[#00685F]/30 bg-[#E6F4F1]/85 text-[#003732]"
-                          : "border-[#B45309]/30 bg-amber-50/85 text-[#92400E]"
-                      }`}
-                    >
-                      {isAvailable
-                        ? `${bed.availableCount}/${bed.totalCount} OPEN`
-                        : `FULL (0/${bed.totalCount})`}
-                    </span>
-                  </div>
-
-                  <div className="glass-inset flex items-baseline justify-between px-4 py-2.5">
-                    <span className="text-xs font-bold text-[#475569]">
-                      Bed Tariff
-                    </span>
-                    <span className="font-mono text-base font-semibold text-[#003732]">
-                      ₹{bed.pricePerDay}
-                      <span className="text-[11px] font-normal text-[#475569]">
-                        /day
-                      </span>
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={!isAvailable}
-                    onClick={() => openBedBooking(bed)}
-                    className="glass-btn-primary h-10 w-full px-4 text-xs"
-                  >
-                    {isAvailable
-                      ? `Book ${bed.label}`
-                      : `Currently Full (${bed.occupiedCount} Occupied)`}
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        </TabsContent>
-      </Tabs>
-
-      {/* Booking Modal Dialog */}
+      {/* Doctor Booking Modal Dialog */}
       <Dialog
-        open={bookingTarget !== null}
+        open={selectedDoctor !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setBookingTarget(null);
+            setSelectedDoctor(null);
             setConfirmedBooking(null);
             setError(null);
           }
@@ -554,7 +399,7 @@ export function HospitalDetailClient({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setBookingTarget(null)}
+                  onClick={() => setSelectedDoctor(null)}
                   className="h-9 rounded-xl border-surface-border bg-elevated px-4 text-xs"
                 >
                   Close
@@ -568,18 +413,14 @@ export function HospitalDetailClient({
                 </Link>
               </div>
             </div>
-          ) : bookingTarget ? (
+          ) : selectedDoctor ? (
             <form onSubmit={handleConfirmBooking} className="space-y-4">
               <DialogHeader>
                 <DialogTitle className="text-base font-semibold text-copy-primary">
-                  {bookingTarget.kind === "DOCTOR"
-                    ? `Book ${bookingTarget.doctor.name}`
-                    : `Book ${bookingTarget.bed.label}`}
+                  {`Book ${selectedDoctor.name}`}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-copy-muted">
-                  {bookingTarget.kind === "DOCTOR"
-                    ? `${bookingTarget.doctor.specialization} · Consultation fee ₹${bookingTarget.doctor.consultationFee}`
-                    : `${bookingTarget.bed.availableCount}/${bookingTarget.bed.totalCount} beds open · ₹${bookingTarget.bed.pricePerDay}/day`}
+                  {`${selectedDoctor.specialization} · Consultation fee ₹${selectedDoctor.consultationFee}`}
                 </DialogDescription>
               </DialogHeader>
 
@@ -593,137 +434,94 @@ export function HospitalDetailClient({
                 </div>
               )}
 
-              {bookingTarget.kind === "DOCTOR" ? (
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="book-date"
-                      className="text-xs font-medium text-copy-secondary"
-                    >
-                      Appointment Date
-                    </label>
-                    <Input
-                      id="book-date"
-                      type="date"
-                      required
-                      min={getTodayDateString()}
-                      value={dateValue}
-                      onChange={(e) => {
-                        const nextDate = e.target.value;
-                        setDateValue(nextDate);
-                        if (nextDate) {
-                          void fetchDoctorQueue(
-                            bookingTarget.doctor.id,
-                            nextDate
-                          );
-                        }
-                      }}
-                      className="h-9 rounded-xl border-surface-border bg-elevated font-mono text-xs text-copy-primary"
-                    />
-                  </div>
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="book-date"
+                    className="text-xs font-medium text-copy-secondary"
+                  >
+                    Appointment Date
+                  </label>
+                  <Input
+                    id="book-date"
+                    type="date"
+                    required
+                    min={getTodayDateString()}
+                    value={dateValue}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setDateValue(nextDate);
+                      if (nextDate) {
+                        void fetchDoctorQueue(selectedDoctor.id, nextDate);
+                      }
+                    }}
+                    className="h-9 rounded-xl border-surface-border bg-elevated font-mono text-xs text-copy-primary"
+                  />
+                </div>
 
-                  {/* Live Hospital Queue & ETA Box */}
-                  <div className="space-y-2 rounded-2xl border border-brand/30 bg-accent-dim p-3.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-copy-primary">
-                        Live Hospital Queue Status
+                {/* Live Hospital Queue & ETA Box */}
+                <div className="space-y-2 rounded-2xl border border-brand/30 bg-accent-dim p-3.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-copy-primary">
+                      Live Hospital Queue Status
+                    </span>
+                    {loadingQueue ? (
+                      <Loader2 className="size-3.5 animate-spin text-brand" />
+                    ) : (
+                      <span className="font-mono text-[10px] text-brand">
+                        ~{queuePreview?.avgMinutesPerPatient ?? 15} MIN / VISIT
                       </span>
-                      {loadingQueue ? (
-                        <Loader2 className="size-3.5 animate-spin text-brand" />
-                      ) : (
-                        <span className="font-mono text-[10px] text-brand">
-                          ~{queuePreview?.avgMinutesPerPatient ?? 15} MIN /
-                          VISIT
-                        </span>
-                      )}
-                    </div>
-
-                    {queuePreview && (
-                      <>
-                        <div className="grid grid-cols-3 gap-2 pt-0.5 text-center">
-                          <div className="rounded-xl border border-surface-border bg-surface px-2 py-2">
-                            <p className="text-[10px] text-copy-muted">
-                              Before You
-                            </p>
-                            <p className="mt-0.5 font-mono text-base font-bold text-copy-primary">
-                              {queuePreview.aheadCount}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-surface-border bg-surface px-2 py-2">
-                            <p className="text-[10px] text-copy-muted">
-                              Your Queue #
-                            </p>
-                            <p className="mt-0.5 font-mono text-base font-bold text-brand">
-                              #{queuePreview.expectedQueueNumber}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-surface-border bg-surface px-2 py-2">
-                            <p className="text-[10px] text-copy-muted">
-                              Est. Wait
-                            </p>
-                            <p className="mt-0.5 font-mono text-sm font-bold text-state-success">
-                              {queuePreview.estimatedWaitMinutes === 0
-                                ? "Next!"
-                                : `~${queuePreview.estimatedWaitMinutes}m`}
-                            </p>
-                          </div>
-                        </div>
-
-                        <p className="text-[11px] text-copy-secondary">
-                          {queuePreview.aheadCount === 0
-                            ? "No appointments ahead of you — you will be #1 in queue."
-                            : queuePreview.isToday &&
-                                queuePreview.estimatedTurnIso
-                              ? `${queuePreview.aheadCount} appointment(s) before you · Estimated turn around ${new Date(
-                                  queuePreview.estimatedTurnIso
-                                ).toLocaleTimeString("en-IN", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })} (${formatWaitLabel(queuePreview.estimatedWaitMinutes)}).`
-                              : `${queuePreview.aheadCount} appointment(s) before you on this date · Estimated wait ${formatWaitLabel(queuePreview.estimatedWaitMinutes)} after OPD begins.`}
-                        </p>
-                      </>
                     )}
                   </div>
-                </div>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="book-date"
-                      className="text-xs font-medium text-copy-secondary"
-                    >
-                      Check-in Date
-                    </label>
-                    <Input
-                      id="book-date"
-                      type="date"
-                      required
-                      min={getTodayDateString()}
-                      value={dateValue}
-                      onChange={(e) => setDateValue(e.target.value)}
-                      className="h-9 rounded-xl border-surface-border bg-elevated font-mono text-xs text-copy-primary"
-                    />
-                  </div>
 
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="book-slot"
-                      className="text-xs font-medium text-copy-secondary"
-                    >
-                      Check-in Time
-                    </label>
-                    <Input
-                      id="book-slot"
-                      type="time"
-                      required
-                      value={slotValue}
-                      onChange={(e) => setSlotValue(e.target.value)}
-                      className="h-9 rounded-xl border-surface-border bg-elevated font-mono text-xs text-copy-primary"
-                    />
-                  </div>
+                  {queuePreview && (
+                    <>
+                      <div className="grid grid-cols-3 gap-2 pt-0.5 text-center">
+                        <div className="rounded-xl border border-surface-border bg-surface px-2 py-2">
+                          <p className="text-[10px] text-copy-muted">
+                            Before You
+                          </p>
+                          <p className="mt-0.5 font-mono text-base font-bold text-copy-primary">
+                            {queuePreview.aheadCount}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-surface-border bg-surface px-2 py-2">
+                          <p className="text-[10px] text-copy-muted">
+                            Your Queue #
+                          </p>
+                          <p className="mt-0.5 font-mono text-base font-bold text-brand">
+                            #{queuePreview.expectedQueueNumber}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-surface-border bg-surface px-2 py-2">
+                          <p className="text-[10px] text-copy-muted">
+                            Est. Wait
+                          </p>
+                          <p className="mt-0.5 font-mono text-sm font-bold text-state-success">
+                            {queuePreview.estimatedWaitMinutes === 0
+                              ? "Next!"
+                              : `~${queuePreview.estimatedWaitMinutes}m`}
+                          </p>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-copy-secondary">
+                        {queuePreview.aheadCount === 0
+                          ? "No appointments ahead of you — you will be #1 in queue."
+                          : queuePreview.isToday &&
+                              queuePreview.estimatedTurnIso
+                            ? `${queuePreview.aheadCount} appointment(s) before you · Estimated turn around ${new Date(
+                                queuePreview.estimatedTurnIso
+                              ).toLocaleTimeString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })} (${formatWaitLabel(queuePreview.estimatedWaitMinutes)}).`
+                            : `${queuePreview.aheadCount} appointment(s) before you on this date · Estimated wait ${formatWaitLabel(queuePreview.estimatedWaitMinutes)} after OPD begins.`}
+                      </p>
+                    </>
+                  )}
                 </div>
-              )}
+              </div>
 
               <div className="space-y-1">
                 <label
@@ -735,11 +533,7 @@ export function HospitalDetailClient({
                 <Input
                   id="book-reason"
                   required
-                  placeholder={
-                    bookingTarget.kind === "DOCTOR"
-                      ? "e.g. Chest discomfort / follow-up checkup"
-                      : "e.g. Planned 2-day observation admission"
-                  }
+                  placeholder="e.g. Chest discomfort / follow-up checkup"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   className="h-9 rounded-xl border-surface-border bg-elevated text-xs text-copy-primary placeholder:text-copy-faint"
@@ -767,7 +561,7 @@ export function HospitalDetailClient({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setBookingTarget(null)}
+                  onClick={() => setSelectedDoctor(null)}
                   className="h-9 rounded-xl border-surface-border bg-elevated px-4 text-xs"
                 >
                   Cancel

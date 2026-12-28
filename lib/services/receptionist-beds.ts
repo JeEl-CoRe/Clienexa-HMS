@@ -3,6 +3,7 @@ import {
   BED_CATEGORY_MAP,
   computeAvailableBedCount,
   deriveBedCategoryStatus,
+  formatPhysicalBedNumber,
   type BedCategoryType,
 } from "@/lib/beds";
 import { prisma } from "@/lib/db";
@@ -10,7 +11,80 @@ import type {
   UpdateBedPriceInput,
   UpsertBedCategoryInput,
 } from "@/lib/validators/bed";
-import { BedStatus, BedType, Role } from "@/lib/generated/prisma/client";
+import { BedStatus, BedType, Prisma, Role } from "@/lib/generated/prisma/client";
+
+async function syncPhysicalBedsFromCategory(
+  tx: Prisma.TransactionClient,
+  params: {
+    hospitalId: string;
+    categoryBedId: string;
+    type: BedCategoryType;
+    wardLabel: string;
+    pricePerDay: number;
+    targetTotalCount: number;
+  }
+): Promise<void> {
+  // Always keep pricing and ward label synchronized on existing physical beds
+  await tx.hospitalBed.updateMany({
+    where: {
+      hospitalId: params.hospitalId,
+      wardType: params.type as BedType,
+    },
+    data: {
+      categoryBedId: params.categoryBedId,
+      wardLabel: params.wardLabel,
+      pricePerDay: params.pricePerDay,
+    },
+  });
+
+  const existingBeds = await tx.hospitalBed.findMany({
+    where: {
+      hospitalId: params.hospitalId,
+      wardType: params.type as BedType,
+    },
+    orderBy: { bedNumber: "asc" },
+    select: { id: true, bedNumber: true, status: true },
+  });
+
+  // Add new AVAILABLE physical beds when capacity increases
+  if (params.targetTotalCount > existingBeds.length) {
+    const existingNumbers = new Set(existingBeds.map((b) => b.bedNumber));
+    const toCreate: Array<{
+      hospitalId: string;
+      categoryBedId: string;
+      bedNumber: string;
+      wardType: BedType;
+      wardLabel: string;
+      pricePerDay: number;
+      status: BedStatus;
+    }> = [];
+
+    let idx = 1;
+    while (existingBeds.length + toCreate.length < params.targetTotalCount) {
+      const candidate = formatPhysicalBedNumber(params.type, idx);
+      if (!existingNumbers.has(candidate)) {
+        existingNumbers.add(candidate);
+        toCreate.push({
+          hospitalId: params.hospitalId,
+          categoryBedId: params.categoryBedId,
+          bedNumber: candidate,
+          wardType: params.type as BedType,
+          wardLabel: params.wardLabel,
+          pricePerDay: params.pricePerDay,
+          status: BedStatus.AVAILABLE,
+        });
+      }
+      idx += 1;
+    }
+
+    if (toCreate.length > 0) {
+      await tx.hospitalBed.createMany({
+        data: toCreate,
+        skipDuplicates: true,
+      });
+    }
+  }
+}
 
 export interface ReceptionistBedCategoryItem {
   id: string | null;
@@ -115,6 +189,15 @@ export async function upsertHospitalBedCategory(params: {
           },
         });
 
+    await syncPhysicalBedsFromCategory(tx, {
+      hospitalId: params.hospitalId,
+      categoryBedId: saved.id,
+      type: saved.type as BedCategoryType,
+      wardLabel: saved.ward ?? meta.defaultWard,
+      pricePerDay: saved.pricePerDay,
+      targetTotalCount: saved.totalCount,
+    });
+
     await tx.auditLog.create({
       data: {
         actorId: params.receptionistUserId,
@@ -199,6 +282,15 @@ export async function updateHospitalBedById(params: {
             : existing.ward,
         status: derivedStatus,
       },
+    });
+
+    await syncPhysicalBedsFromCategory(tx, {
+      hospitalId: params.hospitalId,
+      categoryBedId: updated.id,
+      type: updated.type as BedCategoryType,
+      wardLabel: updated.ward ?? meta.defaultWard,
+      pricePerDay: updated.pricePerDay,
+      targetTotalCount: updated.totalCount,
     });
 
     await tx.auditLog.create({

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { BED_CATEGORY_MAP } from "@/lib/beds";
+import { BED_CATEGORY_MAP, formatPhysicalBedNumber } from "@/lib/beds";
 import { prisma } from "@/lib/db";
 import { geocodeAddress } from "@/lib/geo";
 import type { ConnectHospitalInput } from "@/lib/validators/hospital";
@@ -124,7 +124,40 @@ export async function submitHospitalForReview(
         },
       },
     },
+    include: {
+      beds: {
+        select: {
+          id: true,
+          type: true,
+          ward: true,
+          pricePerDay: true,
+          totalCount: true,
+        },
+      },
+    },
   });
+
+  // Also populate individual physical beds in `"beds"` for Receptionist & Doctor bed booking
+  const physicalBedRows = hospital.beds.flatMap((cat) => {
+    const wardType = cat.type as keyof typeof BED_CATEGORY_MAP;
+    const wardLabel = cat.ward || BED_CATEGORY_MAP[wardType].defaultWard;
+    return Array.from({ length: Math.max(0, cat.totalCount) }, (_, idx) => ({
+      hospitalId: hospital.id,
+      categoryBedId: cat.id,
+      bedNumber: formatPhysicalBedNumber(wardType, idx + 1),
+      wardType: cat.type,
+      wardLabel,
+      pricePerDay: cat.pricePerDay,
+      status: BedStatus.AVAILABLE,
+    }));
+  });
+
+  if (physicalBedRows.length > 0) {
+    await prisma.hospitalBed.createMany({
+      data: physicalBedRows,
+      skipDuplicates: true,
+    });
+  }
 
   return {
     referenceId: `REQ-${hospital.id.slice(-8).toUpperCase()}`,

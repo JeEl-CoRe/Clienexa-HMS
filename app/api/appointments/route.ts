@@ -36,6 +36,21 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "type" in body &&
+    (body as { type?: unknown }).type === "BED"
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Bed booking is not available in the Patient portal. Please contact hospital reception or your doctor.",
+      },
+      { status: 403 }
+    );
+  }
+
   const parsed = createAppointmentSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -64,18 +79,6 @@ export async function POST(request: Request): Promise<NextResponse> {
       if (error.message === "DOCTOR_NOT_IN_HOSPITAL") {
         return NextResponse.json(
           { error: "Selected doctor does not belong to this hospital." },
-          { status: 400 }
-        );
-      }
-      if (error.message === "BED_NOT_IN_HOSPITAL") {
-        return NextResponse.json(
-          { error: "Selected bed does not belong to this hospital." },
-          { status: 400 }
-        );
-      }
-      if (error.message === "BED_NOT_AVAILABLE") {
-        return NextResponse.json(
-          { error: "Selected bed is currently unavailable. Choose another bed." },
           { status: 400 }
         );
       }

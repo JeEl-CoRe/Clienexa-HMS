@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { computeAvailableBedCount } from "@/lib/beds";
 import { prisma } from "@/lib/db";
 import {
   computeAppointmentQueuePosition,
@@ -159,45 +158,19 @@ export async function createPatientAppointment(
       throw new Error("HOSPITAL_UNAVAILABLE");
     }
 
-    let validatedDoctorId: string | null = null;
-    let validatedBedId: string | null = null;
+    const doctor = await tx.doctorProfile.findFirst({
+      where: {
+        id: input.doctorId,
+        hospitalId: hospital.id,
+        user: { isActive: true },
+      },
+      select: { id: true },
+    });
 
-    if (input.type === "DOCTOR") {
-      const doctor = await tx.doctorProfile.findFirst({
-        where: {
-          id: input.doctorId!,
-          hospitalId: hospital.id,
-          user: { isActive: true },
-        },
-        select: { id: true },
-      });
-
-      if (!doctor) {
-        throw new Error("DOCTOR_NOT_IN_HOSPITAL");
-      }
-      validatedDoctorId = doctor.id;
-    } else {
-      const bed = await tx.bed.findFirst({
-        where: {
-          id: input.bedId!,
-          hospitalId: hospital.id,
-        },
-        select: {
-          id: true,
-          totalCount: true,
-          occupiedCount: true,
-          maintenanceCount: true,
-        },
-      });
-
-      if (!bed || bed.totalCount <= 0) {
-        throw new Error("BED_NOT_IN_HOSPITAL");
-      }
-      if (computeAvailableBedCount(bed) <= 0) {
-        throw new Error("BED_NOT_AVAILABLE");
-      }
-      validatedBedId = bed.id;
+    if (!doctor) {
+      throw new Error("DOCTOR_NOT_IN_HOSPITAL");
     }
+    const validatedDoctorId = doctor.id;
 
     const year = new Date().getUTCFullYear();
     const existingCount = await tx.appointment.count();
@@ -214,15 +187,12 @@ export async function createPatientAppointment(
     const created = await tx.appointment.create({
       data: {
         appointmentNumber,
-        type:
-          input.type === "DOCTOR"
-            ? AppointmentType.DOCTOR
-            : AppointmentType.BED,
+        type: AppointmentType.DOCTOR,
         status: AppointmentStatus.PENDING,
         patientId,
         hospitalId: hospital.id,
         doctorId: validatedDoctorId,
-        bedId: validatedBedId,
+        bedId: null,
         scheduledAt: scheduledDate,
         reason: input.reason || null,
         notes: input.notes || null,

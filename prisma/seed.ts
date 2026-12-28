@@ -675,6 +675,60 @@ async function main(): Promise<void> {
       });
     }
 
+    // 10. Idempotently ensure physical individual beds exist for every hospital ward category
+    const allCategoryBeds = await prisma.bed.findMany({
+      select: {
+        id: true,
+        hospitalId: true,
+        type: true,
+        ward: true,
+        pricePerDay: true,
+        totalCount: true,
+        occupiedCount: true,
+        maintenanceCount: true,
+      },
+    });
+    for (const cat of allCategoryBeds) {
+      for (let i = 1; i <= cat.totalCount; i += 1) {
+        const bedNumber =
+          cat.type === BedType.GENERAL
+            ? `G-${100 + i}`
+            : cat.type === BedType.SEMI_PRIVATE
+              ? `SP-${200 + i}`
+              : cat.type === BedType.PRIVATE
+                ? `P-${300 + i}`
+                : cat.type === BedType.ICU
+                  ? `ICU-${String(i).padStart(2, "0")}`
+                  : `EMG-${String(i).padStart(2, "0")}`;
+        await prisma.hospitalBed.upsert({
+          where: {
+            hospitalId_bedNumber: {
+              hospitalId: cat.hospitalId,
+              bedNumber,
+            },
+          },
+          update: {
+            categoryBedId: cat.id,
+            pricePerDay: cat.pricePerDay,
+          },
+          create: {
+            hospitalId: cat.hospitalId,
+            categoryBedId: cat.id,
+            bedNumber,
+            wardType: cat.type,
+            wardLabel: cat.ward ?? cat.type.replace("_", " "),
+            pricePerDay: cat.pricePerDay,
+            status:
+              i <= cat.occupiedCount
+                ? BedStatus.OCCUPIED
+                : i <= cat.occupiedCount + cat.maintenanceCount
+                  ? BedStatus.MAINTENANCE
+                  : BedStatus.AVAILABLE,
+          },
+        });
+      }
+    }
+
     console.log("Seed completed successfully.");
     console.log(
       "Connected hospitals seeded: 4 (3 within 30 km of Ahmedabad center, 1 at ~49 km in Nadiad)."

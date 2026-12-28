@@ -7,7 +7,6 @@ import {
   AlertCircle,
   ArrowRight,
   Baby,
-  BedDouble,
   Bone,
   Brain,
   Building2,
@@ -679,7 +678,7 @@ export function HospitalDiscovery(): React.JSX.Element {
                   )}
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
                   <div className="glass-inset flex flex-col gap-1 p-3">
                     <span className="flex items-center gap-1 text-xs font-bold text-[#475569]">
                       <Stethoscope className="size-3.5 text-[#00685F]" />
@@ -690,22 +689,11 @@ export function HospitalDiscovery(): React.JSX.Element {
                     </span>
                   </div>
                   <div className="glass-inset flex flex-col gap-1 p-3">
-                    <span className="flex items-center gap-1 text-xs font-bold text-[#475569]">
-                      <BedDouble className="size-3.5 text-[#00685F]" />
-                      Open Beds
+                    <span className="text-xs font-bold text-[#475569]">
+                      Distance
                     </span>
                     <span className="text-base font-bold tabular-nums text-[#003732]">
-                      {hospital.availableBedsCount}/{hospital.totalBedsCount}
-                    </span>
-                  </div>
-                  <div className="glass-inset flex flex-col gap-1 p-3">
-                    <span className="text-xs font-bold text-[#475569]">
-                      Beds From
-                    </span>
-                    <span className="text-base font-bold tabular-nums text-[#0F172A]">
-                      {hospital.startingBedPrice !== null
-                        ? `₹${hospital.startingBedPrice}`
-                        : "—"}
+                      {hospital.distanceKm.toFixed(1)} km
                     </span>
                   </div>
                 </div>
@@ -720,7 +708,7 @@ export function HospitalDiscovery(): React.JSX.Element {
                   href={`/patient/hospitals/${hospital.id}`}
                   className="glass-btn-primary px-5 py-2.5 text-sm"
                 >
-                  <span>Book Doctor / Bed</span>
+                  <span>Book Doctor</span>
                   <ArrowRight className="size-4" />
                 </Link>
               </footer>
