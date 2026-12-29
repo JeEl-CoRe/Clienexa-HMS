@@ -1,7 +1,11 @@
 import { prisma } from "@/lib/db";
 import type { StoredFileResult } from "@/lib/storage";
 import type { CreateDoctorPrescriptionInput } from "@/lib/validators/doctor";
-import { PrescriptionStatus, Role } from "@/lib/generated/prisma/client";
+import {
+  BedBookingStatus,
+  PrescriptionStatus,
+  Role,
+} from "@/lib/generated/prisma/client";
 
 export interface DoctorPrescriptionItemRow {
   id: string;
@@ -123,6 +127,16 @@ export async function verifyDoctorPrescriptionTarget(params: {
             some: {
               prescribedById: params.doctorUserId,
               hospitalId: params.hospitalId,
+            },
+          },
+        },
+        {
+          patientBedBookings: {
+            some: {
+              hospitalId: params.hospitalId,
+              status: {
+                in: [BedBookingStatus.BOOKED, BedBookingStatus.OCCUPIED],
+              },
             },
           },
         },

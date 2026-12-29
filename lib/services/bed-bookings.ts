@@ -12,6 +12,7 @@ import type {
   TransferBedBookingInput,
 } from "@/lib/validators/bed-booking";
 import {
+  AdmissionRequestStatus,
   BedBookingPriority,
   BedBookingStatus,
   BedBookingType,
@@ -86,6 +87,20 @@ export interface BedBookingOptionPatient {
   isWalkIn: boolean;
 }
 
+export interface PendingAdmissionPatient {
+  admissionRequestId: string;
+  patientId: string;
+  name: string;
+  phone: string | null;
+  email: string;
+  isWalkIn: boolean;
+  doctorId: string;
+  doctorName: string;
+  doctorSpecialization: string;
+  reason: string | null;
+  requestedAt: string;
+}
+
 export interface BedBookingOptionDoctor {
   id: string;
   name: string;
@@ -105,6 +120,7 @@ export interface BedBookingDashboardPayload {
   beds: PhysicalBedView[];
   bookings: BedBookingView[];
   patients: BedBookingOptionPatient[];
+  pendingAdmissions: PendingAdmissionPatient[];
   doctors: BedBookingOptionDoctor[];
   summary: BedBookingSummary;
 }
@@ -262,51 +278,70 @@ const BOOKING_INCLUDE = {
 export async function getHospitalBedBookingDashboard(
   hospitalId: string
 ): Promise<BedBookingDashboardPayload> {
-  const [physicalBeds, bookings, patients, doctors] = await Promise.all([
-    prisma.hospitalBed.findMany({
-      where: { hospitalId },
-      orderBy: [{ wardType: "asc" }, { bedNumber: "asc" }],
-      include: {
-        bookings: {
-          where: { status: { in: [...ACTIVE_BOOKING_STATUSES] } },
-          take: 1,
-          include: {
-            patient: { select: { name: true } },
-            doctor: { include: { user: { select: { name: true } } } },
+  const [physicalBeds, bookings, patients, pendingAdmissionRows, doctors] =
+    await Promise.all([
+      prisma.hospitalBed.findMany({
+        where: { hospitalId },
+        orderBy: [{ wardType: "asc" }, { bedNumber: "asc" }],
+        include: {
+          bookings: {
+            where: { status: { in: [...ACTIVE_BOOKING_STATUSES] } },
+            take: 1,
+            include: {
+              patient: { select: { name: true } },
+              doctor: { include: { user: { select: { name: true } } } },
+            },
           },
         },
-      },
-    }),
-    prisma.bedBooking.findMany({
-      where: { hospitalId },
-      orderBy: [{ createdAt: "desc" }],
-      take: 200,
-      include: BOOKING_INCLUDE,
-    }),
-    prisma.user.findMany({
-      where: {
-        role: Role.PATIENT,
-        isActive: true,
-        OR: [
-          { patientAppointments: { some: { hospitalId } } },
-          { patientBedBookings: { some: { hospitalId } } },
-          { patientReports: { some: { hospitalId } } },
-          { patientPrescriptions: { some: { hospitalId } } },
-        ],
-      },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, email: true },
-    }),
-    prisma.doctorProfile.findMany({
-      where: { hospitalId, user: { isActive: true } },
-      orderBy: { user: { name: "asc" } },
-      select: {
-        id: true,
-        specialization: true,
-        user: { select: { name: true } },
-      },
-    }),
-  ]);
+      }),
+      prisma.bedBooking.findMany({
+        where: { hospitalId },
+        orderBy: [{ createdAt: "desc" }],
+        take: 200,
+        include: BOOKING_INCLUDE,
+      }),
+      prisma.user.findMany({
+        where: {
+          role: Role.PATIENT,
+          isActive: true,
+          OR: [
+            { patientAppointments: { some: { hospitalId } } },
+            { patientBedBookings: { some: { hospitalId } } },
+            { patientReports: { some: { hospitalId } } },
+            { patientPrescriptions: { some: { hospitalId } } },
+          ],
+        },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, phone: true, email: true },
+      }),
+      prisma.admissionRequest.findMany({
+        where: {
+          hospitalId,
+          status: AdmissionRequestStatus.PENDING_BED,
+          patient: { isActive: true },
+        },
+        orderBy: { requestedAt: "asc" },
+        include: {
+          patient: { select: { id: true, name: true, phone: true, email: true } },
+          doctor: {
+            select: {
+              id: true,
+              specialization: true,
+              user: { select: { name: true } },
+            },
+          },
+        },
+      }),
+      prisma.doctorProfile.findMany({
+        where: { hospitalId, user: { isActive: true } },
+        orderBy: { user: { name: "asc" } },
+        select: {
+          id: true,
+          specialization: true,
+          user: { select: { name: true } },
+        },
+      }),
+    ]);
 
   const beds: PhysicalBedView[] = physicalBeds.map((b) => {
     const active = b.bookings[0] ?? null;
@@ -352,6 +387,38 @@ export async function getHospitalBedBookingDashboard(
       (b.status === "BOOKED" || b.status === "OCCUPIED")
   ).length;
 
+  const activeAdmittedPatientIds = new Set(
+    formattedBookings
+      .filter((b) => b.status === "BOOKED" || b.status === "OCCUPIED")
+      .map((b) => b.patient.id)
+  );
+
+  // Deduplicate pending doctor-admitted patients & exclude any who already have an active bed
+  const seenPendingPatientIds = new Set<string>();
+  const pendingAdmissions: PendingAdmissionPatient[] = [];
+  for (const req of pendingAdmissionRows) {
+    if (
+      activeAdmittedPatientIds.has(req.patient.id) ||
+      seenPendingPatientIds.has(req.patient.id)
+    ) {
+      continue;
+    }
+    seenPendingPatientIds.add(req.patient.id);
+    pendingAdmissions.push({
+      admissionRequestId: req.id,
+      patientId: req.patient.id,
+      name: req.patient.name,
+      phone: req.patient.phone,
+      email: req.patient.email,
+      isWalkIn: isWalkInEmail(req.patient.email),
+      doctorId: req.doctor.id,
+      doctorName: req.doctor.user.name,
+      doctorSpecialization: req.doctor.specialization,
+      reason: req.reason,
+      requestedAt: req.requestedAt.toISOString(),
+    });
+  }
+
   return {
     beds,
     bookings: formattedBookings,
@@ -362,6 +429,7 @@ export async function getHospitalBedBookingDashboard(
       email: p.email,
       isWalkIn: isWalkInEmail(p.email),
     })),
+    pendingAdmissions,
     doctors: doctors.map((d) => ({
       id: d.id,
       name: d.user.name,
@@ -414,6 +482,20 @@ export async function createRoutineBedBooking(params: {
       });
       if (!patient) throw new Error("PATIENT_NOT_FOUND");
 
+      // Strictly enforce: Receptionist routine bed booking only accepts doctor-admitted patients
+      const pendingAdmission = await tx.admissionRequest.findFirst({
+        where: {
+          hospitalId: params.hospitalId,
+          patientId: patient.id,
+          status: AdmissionRequestStatus.PENDING_BED,
+        },
+        orderBy: { requestedAt: "desc" },
+        select: { id: true },
+      });
+      if (!pendingAdmission) {
+        throw new Error("PATIENT_NOT_ADMITTED_BY_DOCTOR");
+      }
+
       const doctor = await tx.doctorProfile.findFirst({
         where: {
           id: params.input.doctorId,
@@ -464,6 +546,28 @@ export async function createRoutineBedBooking(params: {
           bookedByRole: Role.RECEPTIONIST,
         },
         include: BOOKING_INCLUDE,
+      });
+
+      // Mark this doctor admission request ALLOTTED so the patient is removed from the pending list
+      const allottedNow = new Date();
+      await tx.admissionRequest.update({
+        where: { id: pendingAdmission.id },
+        data: {
+          status: AdmissionRequestStatus.ALLOTTED,
+          bedBookingId: created.id,
+          allottedAt: allottedNow,
+        },
+      });
+      await tx.admissionRequest.updateMany({
+        where: {
+          hospitalId: params.hospitalId,
+          patientId: patient.id,
+          status: AdmissionRequestStatus.PENDING_BED,
+        },
+        data: {
+          status: AdmissionRequestStatus.ALLOTTED,
+          allottedAt: allottedNow,
+        },
       });
 
       await syncLegacyBedCategoryCounter(tx, params.hospitalId, bed.wardType);
@@ -584,6 +688,19 @@ export async function createEmergencyBedBooking(params: {
           bookedByRole: Role.DOCTOR,
         },
         include: BOOKING_INCLUDE,
+      });
+
+      // Also mark any pending doctor admission request for this patient ALLOTTED
+      await tx.admissionRequest.updateMany({
+        where: {
+          hospitalId: params.hospitalId,
+          patientId,
+          status: AdmissionRequestStatus.PENDING_BED,
+        },
+        data: {
+          status: AdmissionRequestStatus.ALLOTTED,
+          allottedAt: now,
+        },
       });
 
       await syncLegacyBedCategoryCounter(tx, params.hospitalId, bed.wardType);

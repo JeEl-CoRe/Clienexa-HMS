@@ -83,6 +83,12 @@ enum BedBookingPriority {
   HIGH
 }
 
+enum AdmissionRequestStatus {
+  PENDING_BED
+  ALLOTTED
+  CANCELLED
+}
+
 enum BillType {
   PROVISIONAL
   FINAL
@@ -145,6 +151,7 @@ model User {
   reviewedHospitals    Hospital[]           @relation("ReviewedHospitals")
   patientBedBookings   BedBooking[]         @relation("PatientBedBookings")
   createdBedBookings   BedBooking[]         @relation("BookedByUser")
+  admissionRequests    AdmissionRequest[]   @relation("PatientAdmissionRequests")
   patientBills         Bill[]               @relation("PatientBills")
   createdBills         Bill[]               @relation("BillCreatedBy")
   finalizedBills       Bill[]               @relation("BillFinalizedBy")
@@ -230,9 +237,10 @@ model Hospital {
   payments        Payment[]
   doctors         DoctorProfile[]
   staff           StaffProfile[]
-  appointments    Appointment[]
-  prescriptions   Prescription[]
-  reports         MedicalReport[]
+  appointments      Appointment[]
+  admissionRequests AdmissionRequest[]
+  prescriptions     Prescription[]
+  reports           MedicalReport[]
 
   @@index([isConnected, latitude, longitude])
   @@index([approvalStatus])
@@ -341,7 +349,8 @@ model BedBooking {
   bookedBy               User           @relation("BookedByUser", fields: [bookedById], references: [id], onDelete: Restrict)
   transferredFromBed     HospitalBed?   @relation("TransferredFromBed", fields: [transferredFromBedId], references: [id], onDelete: SetNull)
   transferredFromBooking BedBooking?    @relation("BedBookingTransfers", fields: [transferredFromBookingId], references: [id], onDelete: SetNull)
-  nextTransfers          BedBooking[]   @relation("BedBookingTransfers")
+  nextTransfers          BedBooking[]      @relation("BedBookingTransfers")
+  admissionRequest       AdmissionRequest?
   bills                  Bill[]
 
   @@index([hospitalId, status])
@@ -349,6 +358,30 @@ model BedBooking {
   @@index([patientId])
   @@index([bedId])
   @@map("bed_bookings")
+}
+
+model AdmissionRequest {
+  id            String                 @id @default(cuid())
+  hospitalId    String
+  patientId     String
+  doctorId      String
+  appointmentId String?                @unique
+  status        AdmissionRequestStatus @default(PENDING_BED)
+  reason        String?
+  bedBookingId  String?                @unique
+  requestedAt   DateTime               @default(now()) @db.Timestamptz(3)
+  allottedAt    DateTime?              @db.Timestamptz(3)
+  updatedAt     DateTime               @updatedAt @db.Timestamptz(3)
+
+  hospital    Hospital      @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  patient     User          @relation("PatientAdmissionRequests", fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointment Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  bedBooking  BedBooking?   @relation(fields: [bedBookingId], references: [id], onDelete: SetNull)
+
+  @@index([hospitalId, status])
+  @@index([patientId, status])
+  @@map("admission_requests")
 }
 
 model BillSetting {
@@ -536,9 +569,10 @@ model DoctorProfile {
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   hospital     Hospital      @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
-  appointments Appointment[]
-  bedBookings  BedBooking[]
-  bills        Bill[]
+  appointments      Appointment[]
+  bedBookings       BedBooking[]
+  admissionRequests AdmissionRequest[]
+  bills             Bill[]
 
   @@index([hospitalId])
 }
@@ -577,8 +611,9 @@ model Appointment {
   hospital      Hospital       @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
   doctor        DoctorProfile? @relation(fields: [doctorId], references: [id], onDelete: SetNull)
   bed           Bed?           @relation(fields: [bedId], references: [id], onDelete: SetNull)
-  handledBy     User?          @relation("HandledAppointments", fields: [handledById], references: [id], onDelete: SetNull)
-  prescriptions Prescription[]
+  handledBy        User?             @relation("HandledAppointments", fields: [handledById], references: [id], onDelete: SetNull)
+  prescriptions    Prescription[]
+  admissionRequest AdmissionRequest?
 
   @@index([hospitalId, status])
   @@index([patientId])

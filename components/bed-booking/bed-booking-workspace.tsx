@@ -128,23 +128,29 @@ export function BedBookingWorkspace({
   const [successMsg, setSuccessMsg] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
-  // Receptionist routine admission state
+  // Receptionist routine admission state (strictly doctor-admitted patients awaiting a bed)
   const [patientSearch, setPatientSearch] = React.useState("");
   const [patientId, setPatientId] = React.useState(
-    initialData.patients[0]?.id ?? ""
+    isDoctor
+      ? (initialData.patients[0]?.id ?? "")
+      : (initialData.pendingAdmissions[0]?.patientId ?? "")
   );
   const [wardType, setWardType] = React.useState<string>(
     isDoctor ? "EMERGENCY" : "GENERAL"
   );
   const [bedId, setBedId] = React.useState<string>("");
   const [doctorId, setDoctorId] = React.useState<string>(
-    initialData.doctors[0]?.id ?? ""
+    (!isDoctor && initialData.pendingAdmissions[0]?.doctorId) ||
+      initialData.doctors[0]?.id ||
+      ""
   );
   const [admissionDate, setAdmissionDate] =
     React.useState<string>(getTodayDateString);
   const [expectedDischargeDate, setExpectedDischargeDate] =
     React.useState<string>(() => getDatePlusDays(3));
-  const [reason, setReason] = React.useState("");
+  const [reason, setReason] = React.useState(
+    !isDoctor ? (initialData.pendingAdmissions[0]?.reason ?? "") : ""
+  );
   const [notes, setNotes] = React.useState("");
 
   // Doctor emergency extra state
@@ -189,6 +195,37 @@ export function BedBookingWorkspace({
       [p.name, p.phone ?? "", p.email].join(" ").toLowerCase().includes(q)
     );
   }, [data.patients, patientSearch]);
+
+  const filteredPendingAdmissions = React.useMemo(() => {
+    const q = patientSearch.trim().toLowerCase();
+    if (!q) return data.pendingAdmissions;
+    return data.pendingAdmissions.filter((p) =>
+      [p.name, p.phone ?? "", p.email, p.doctorName, p.reason ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [data.pendingAdmissions, patientSearch]);
+
+  // Derived active patient selection for Receptionist: automatically clears once a bed is allotted
+  const effectivePatientId = React.useMemo(() => {
+    if (isDoctor) return patientId;
+    if (data.pendingAdmissions.some((p) => p.patientId === patientId)) {
+      return patientId;
+    }
+    return data.pendingAdmissions[0]?.patientId ?? "";
+  }, [isDoctor, patientId, data.pendingAdmissions]);
+
+  function handleSelectReceptionistPatient(nextPatientId: string): void {
+    setPatientId(nextPatientId);
+    const matched = data.pendingAdmissions.find(
+      (p) => p.patientId === nextPatientId
+    );
+    if (matched) {
+      if (matched.doctorId) setDoctorId(matched.doctorId);
+      if (matched.reason) setReason(matched.reason);
+    }
+  }
 
   const wardBeds = React.useMemo(
     () => data.beds.filter((b) => b.wardType === wardType),
@@ -288,7 +325,7 @@ export function BedBookingWorkspace({
             notes,
           }
         : {
-            patientId,
+            patientId: effectivePatientId,
             wardType,
             bedId: effectiveBedId,
             doctorId,
@@ -316,9 +353,12 @@ export function BedBookingWorkspace({
       setSuccessMsg(
         isDoctor
           ? `Emergency bed ${json.booking.bed.bedNumber} booked immediately (${json.booking.bookingNumber}) for ${json.booking.patient.name} · Priority: ${json.booking.priority}.`
-          : `Bed ${json.booking.bed.bedNumber} reserved (${json.booking.bookingNumber}) for ${json.booking.patient.name} · Status: ${json.booking.status}.`
+          : `Bed ${json.booking.bed.bedNumber} allotted (${json.booking.bookingNumber}) to ${json.booking.patient.name} · Removed from pending doctor admissions.`
       );
       setBedId("");
+      if (!isDoctor) {
+        setPatientId("");
+      }
       setReason("");
       setNotes("");
       if (isDoctor && patientMode === "new") {
@@ -610,7 +650,7 @@ export function BedBookingWorkspace({
               </select>
             </div>
           </div>
-        ) : (
+        ) : isDoctor ? (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="space-y-1">
               <label
@@ -620,7 +660,7 @@ export function BedBookingWorkspace({
                 Filter Patient List
               </label>
               <div className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-3 size-3.5 text-[#475569]" />
+                <Search className="pointer-events-none absolute left-3 z-10 size-3.5 text-[#475569]" />
                 <input
                   id="bb-patient-search"
                   placeholder="Search by patient name or phone..."
@@ -654,6 +694,70 @@ export function BedBookingWorkspace({
                 ))}
               </select>
             </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#00685F]/25 bg-[#E6F4F1]/65 px-4 py-2.5 text-xs">
+              <span className="font-bold text-[#003732]">
+                Doctor-Admitted Patients Waiting for Bed Allotment
+              </span>
+              <span className="rounded-full bg-[#00685F] px-2.5 py-0.5 font-mono text-[11px] font-bold text-white">
+                {data.pendingAdmissions.length} waiting
+              </span>
+            </div>
+
+            {data.pendingAdmissions.length === 0 ? (
+              <div className="rounded-2xl border border-amber-400/50 bg-amber-50/85 px-4 py-3 text-xs font-medium text-amber-950">
+                No patients have been marked <strong>&ldquo;Admit the Patient&rdquo;</strong> by a doctor yet. As soon as a doctor recommends admission during consultation, the patient&apos;s name appears here automatically for bed allotment and is removed once a bed is assigned.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="bb-patient-search"
+                    className="text-xs font-bold text-[#0F172A]"
+                  >
+                    Filter Doctor-Admitted Patients
+                  </label>
+                  <div className="relative flex items-center">
+                    <Search className="pointer-events-none absolute left-3 z-10 size-3.5 text-[#475569]" />
+                    <input
+                      id="bb-patient-search"
+                      placeholder="Search admitted patient name, phone, or doctor..."
+                      value={patientSearch}
+                      onChange={(e) => setPatientSearch(e.target.value)}
+                      className="glass-input h-10 w-full pr-3 pl-9 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="bb-patient"
+                    className="text-xs font-bold text-[#0F172A]"
+                  >
+                    Doctor-Admitted Patient * ({filteredPendingAdmissions.length} ready)
+                  </label>
+                  <select
+                    id="bb-patient"
+                    required
+                    value={effectivePatientId}
+                    onChange={(e) =>
+                      handleSelectReceptionistPatient(e.target.value)
+                    }
+                    className="glass-input h-10 w-full px-3 text-xs"
+                  >
+                    <option value="">Select a doctor-admitted patient...</option>
+                    {filteredPendingAdmissions.map((p) => (
+                      <option key={p.admissionRequestId} value={p.patientId}>
+                        {p.name}
+                        {p.phone ? ` · ${p.phone}` : ""} — Admitted by{" "}
+                        {p.doctorName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -853,7 +957,10 @@ export function BedBookingWorkspace({
           <button
             type="submit"
             disabled={
-              submitting || availableWardBeds.length === 0 || !effectiveBedId
+              submitting ||
+              availableWardBeds.length === 0 ||
+              !effectiveBedId ||
+              (!isDoctor && !effectivePatientId)
             }
             className={`inline-flex h-11 items-center gap-2 rounded-full px-6 text-sm font-bold text-white shadow-sm transition-all disabled:opacity-50 ${
               isDoctor
