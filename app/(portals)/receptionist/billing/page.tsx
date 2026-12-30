@@ -20,7 +20,6 @@ async function BillingContent(): Promise<React.JSX.Element> {
   return (
     <BillingWorkspace
       initialAdmitted={data.admittedPatients}
-      initialOutpatients={data.outpatients}
       initialBills={data.bills}
       initialSettings={data.settings}
     />
