@@ -107,13 +107,7 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       label: "Billing",
       href: "/receptionist/billing",
       icon: "file-text",
-      description: "Provisional & final inpatient bills, GST, payments & discharge",
-    },
-    {
-      label: "Bill Settings",
-      href: "/receptionist/bill-settings",
-      icon: "clipboard-list",
-      description: "Logo, hospital info, GSTIN, service rates, GST rates & live preview",
+      description: "Pending & paid patient bills, GST, payments & settings",
     },
   ],
   PHARMACY: [

@@ -142,7 +142,10 @@ export async function listHospitalAppointments(
   hospitalId: string
 ): Promise<ReceptionistAppointmentItem[]> {
   const rows = await prisma.appointment.findMany({
-    where: { hospitalId },
+    where: {
+      hospitalId,
+      type: AppointmentType.DOCTOR,
+    },
     orderBy: [{ createdAt: "desc" }],
     include: {
       patient: {

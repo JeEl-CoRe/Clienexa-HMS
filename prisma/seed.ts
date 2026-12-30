@@ -424,16 +424,7 @@ async function main(): Promise<void> {
       },
     });
 
-    // 4. Sample appointments
-    const apolloPrivateBed = await prisma.bed.findUniqueOrThrow({
-      where: {
-        hospitalId_type: {
-          hospitalId: apolloId,
-          type: BedType.PRIVATE,
-        },
-      },
-    });
-
+    // 4. Sample doctor consultation appointment
     const doctorAppointment = await prisma.appointment.upsert({
       where: { appointmentNumber: "APT-2026-0001" },
       update: {
@@ -452,23 +443,6 @@ async function main(): Promise<void> {
         notes: "Confirmed by front desk",
         handledById: receptionistUser.id,
         handledAt: new Date("2026-12-13T09:00:00.000Z"),
-      },
-    });
-
-    await prisma.appointment.upsert({
-      where: { appointmentNumber: "APT-2026-0002" },
-      update: {
-        status: AppointmentStatus.PENDING,
-      },
-      create: {
-        appointmentNumber: "APT-2026-0002",
-        type: AppointmentType.BED,
-        status: AppointmentStatus.PENDING,
-        patientId: patientUser.id,
-        hospitalId: apolloId,
-        bedId: apolloPrivateBed.id,
-        scheduledAt: new Date("2026-12-18T08:00:00.000Z"),
-        reason: "Planned 2-day observation admission",
       },
     });
 

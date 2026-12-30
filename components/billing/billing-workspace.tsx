@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -13,6 +14,7 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Trash2,
   Wallet,
@@ -479,25 +481,35 @@ export function BillingWorkspace({
             <strong>Recent Bills</strong>.
           </p>
         </div>
-        {selectedBill && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="glass-btn-secondary h-9 px-4 text-xs"
-            >
-              <Printer className="size-3.5" />
-              Print A4
-            </button>
-            <a
-              href={`/api/receptionist/bills/${selectedBill.id}/pdf`}
-              className="glass-btn-primary h-9 px-4 text-xs"
-            >
-              <Download className="size-3.5" />
-              Download PDF
-            </a>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedBill && (
+            <>
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="glass-btn-secondary h-9 px-4 text-xs"
+              >
+                <Printer className="size-3.5" />
+                Print A4
+              </button>
+              <a
+                href={`/api/receptionist/bills/${selectedBill.id}/pdf`}
+                className="glass-btn-primary h-9 px-4 text-xs"
+              >
+                <Download className="size-3.5" />
+                Download PDF
+              </a>
+            </>
+          )}
+          <Link
+            href="/receptionist/bill-settings"
+            aria-label="Bill Settings"
+            title="Bill Settings"
+            className="inline-flex size-9 items-center justify-center rounded-full border border-white/85 bg-white/75 text-[#334155] shadow-xs backdrop-blur-md transition-colors hover:border-[#00685F]/45 hover:bg-[#E6F4F1] hover:text-[#00685F]"
+          >
+            <Settings className="size-4" />
+          </Link>
+        </div>
       </div>
 
       {error && (

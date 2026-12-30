@@ -51,7 +51,6 @@ interface AppointmentQueueProps {
 }
 
 type StatusFilter = "ALL" | "PENDING" | "ACCEPTED" | "COMPLETED" | "CLOSED";
-type TypeFilter = "ALL" | "DOCTOR" | "BED";
 
 interface DoctorWaitingRoomGroup {
   doctorId: string;
@@ -135,7 +134,6 @@ export function AppointmentQueue({
   const [availableBeds, setAvailableBeds] =
     React.useState<number>(initialAvailableBeds);
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
-  const [typeFilter, setTypeFilter] = React.useState<TypeFilter>("ALL");
   const [queueQuery, setQueueQuery] = React.useState("");
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -338,7 +336,6 @@ export function AppointmentQueue({
   ];
 
   const visible = appointments.filter((item) => {
-    if (typeFilter !== "ALL" && item.type !== typeFilter) return false;
     if (statusFilter === "CLOSED") {
       if (item.status !== "REJECTED" && item.status !== "CANCELLED") {
         return false;
@@ -355,7 +352,6 @@ export function AppointmentQueue({
       item.patient.phone ?? "",
       item.patient.email,
       item.doctor?.name ?? "",
-      item.bed?.label ?? "",
       item.reason ?? "",
     ]
       .join(" ")
@@ -1089,126 +1085,102 @@ export function AppointmentQueue({
             </div>
           )}
 
-          {/* Horizontal Outline-Icon Status Tabs + Type Switcher with Bottom Divider Line */}
+          {/* Horizontal Outline-Icon Status Tabs with Bottom Divider Line */}
           <div className="border-b border-slate-300/50">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div
-                role="tablist"
-                aria-label="Appointment queue status"
-                className="no-scrollbar flex items-center gap-6 overflow-x-auto pt-1 sm:gap-8"
-              >
-                {(
-                  [
-                    {
-                      id: "ALL",
-                      label: "All",
-                      count: appointments.length,
-                      icon: Sparkles,
-                    },
-                    {
-                      id: "PENDING",
-                      label: "Pending",
-                      count: appointments.filter((a) => a.status === "PENDING")
-                        .length,
-                      icon: Clock,
-                    },
-                    {
-                      id: "ACCEPTED",
-                      label: "Accepted",
-                      count: appointments.filter((a) => a.status === "ACCEPTED")
-                        .length,
-                      icon: CalendarCheck2,
-                    },
-                    {
-                      id: "COMPLETED",
-                      label: "Completed",
-                      count: appointments.filter(
-                        (a) => a.status === "COMPLETED"
-                      ).length,
-                      icon: ClipboardCheck,
-                    },
-                    {
-                      id: "CLOSED",
-                      label: "Cancelled",
-                      count: appointments.filter(
-                        (a) =>
-                          a.status === "REJECTED" || a.status === "CANCELLED"
-                      ).length,
-                      icon: XCircle,
-                    },
-                  ] as const
-                ).map((tab) => {
-                  const Icon = tab.icon;
-                  const isActive = statusFilter === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => setStatusFilter(tab.id)}
-                      className={`group relative flex shrink-0 cursor-pointer flex-col items-center gap-1.5 px-1 pt-1 pb-3 transition-colors focus-visible:outline-none ${
-                        isActive
-                          ? "text-[#0F172A]"
-                          : "text-[#475569] hover:text-[#0F172A]"
-                      }`}
-                    >
-                      <Icon
-                        strokeWidth={isActive ? 2.1 : 1.6}
-                        className={`size-6 transition-transform duration-150 group-hover:-translate-y-0.5 ${
-                          isActive
-                            ? "text-[#00685F]"
-                            : "text-[#334155] group-hover:text-[#00685F]"
-                        }`}
-                      />
-                      <span className="flex items-center gap-1 text-xs whitespace-nowrap">
-                        <span
-                          className={
-                            isActive
-                              ? "font-extrabold text-[#0F172A]"
-                              : "font-medium text-[#475569]"
-                          }
-                        >
-                          {tab.label}
-                        </span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
-                            isActive
-                              ? "bg-[#00685F]/15 text-[#003732]"
-                              : "bg-white/65 text-[#64748B]"
-                          }`}
-                        >
-                          {tab.count}
-                        </span>
-                      </span>
-                      {isActive && (
-                        <span className="absolute right-0 bottom-0 left-0 h-[3px] rounded-full bg-[#00685F]" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mb-2.5 flex items-center gap-1 rounded-full border border-white/85 bg-white/55 p-1 backdrop-blur-md">
-                {(["ALL", "DOCTOR", "BED"] as const).map((t) => (
+            <div
+              role="tablist"
+              aria-label="Appointment queue status"
+              className="no-scrollbar flex items-center gap-6 overflow-x-auto pt-1 sm:gap-8"
+            >
+              {(
+                [
+                  {
+                    id: "ALL",
+                    label: "All",
+                    count: appointments.length,
+                    icon: Sparkles,
+                  },
+                  {
+                    id: "PENDING",
+                    label: "Pending",
+                    count: appointments.filter((a) => a.status === "PENDING")
+                      .length,
+                    icon: Clock,
+                  },
+                  {
+                    id: "ACCEPTED",
+                    label: "Accepted",
+                    count: appointments.filter((a) => a.status === "ACCEPTED")
+                      .length,
+                    icon: CalendarCheck2,
+                  },
+                  {
+                    id: "COMPLETED",
+                    label: "Completed",
+                    count: appointments.filter((a) => a.status === "COMPLETED")
+                      .length,
+                    icon: ClipboardCheck,
+                  },
+                  {
+                    id: "CLOSED",
+                    label: "Cancelled",
+                    count: appointments.filter(
+                      (a) =>
+                        a.status === "REJECTED" || a.status === "CANCELLED"
+                    ).length,
+                    icon: XCircle,
+                  },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const isActive = statusFilter === tab.id;
+                return (
                   <button
-                    key={t}
+                    key={tab.id}
                     type="button"
-                    onClick={() => setTypeFilter(t)}
-                    className={`rounded-full px-3.5 py-1 text-xs font-bold transition-colors ${
-                      typeFilter === t
-                        ? "bg-[#00685F] text-white shadow-sm"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`group relative flex shrink-0 cursor-pointer flex-col items-center gap-1.5 px-1 pt-1 pb-3 transition-colors focus-visible:outline-none ${
+                      isActive
+                        ? "text-[#0F172A]"
                         : "text-[#475569] hover:text-[#0F172A]"
                     }`}
                   >
-                    {t === "ALL"
-                      ? "All Types"
-                      : t === "DOCTOR"
-                        ? "Doctors"
-                        : "Beds"}
+                    <Icon
+                      strokeWidth={isActive ? 2.1 : 1.6}
+                      className={`size-6 transition-transform duration-150 group-hover:-translate-y-0.5 ${
+                        isActive
+                          ? "text-[#00685F]"
+                          : "text-[#334155] group-hover:text-[#00685F]"
+                      }`}
+                    />
+                    <span className="flex items-center gap-1 text-xs whitespace-nowrap">
+                      <span
+                        className={
+                          isActive
+                            ? "font-extrabold text-[#0F172A]"
+                            : "font-medium text-[#475569]"
+                        }
+                      >
+                        {tab.label}
+                      </span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                          isActive
+                            ? "bg-[#00685F]/15 text-[#003732]"
+                            : "bg-white/65 text-[#64748B]"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </span>
+                    {isActive && (
+                      <span className="absolute right-0 bottom-0 left-0 h-[3px] rounded-full bg-[#00685F]" />
+                    )}
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1315,12 +1287,8 @@ export function AppointmentQueue({
                             </span>
                           )}
                           <span className="rounded-full border border-slate-300/90 bg-white/85 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#334155] uppercase">
-                            {appt.isWalkIn
-                              ? "WALK-IN"
-                              : appt.type === "BED"
-                                ? "BED"
-                                : "APP BOOKING"}{" "}
-                            · {appt.status}
+                            {appt.isWalkIn ? "WALK-IN" : "APP BOOKING"} ·{" "}
+                            {appt.status}
                           </span>
                         </div>
 
@@ -1397,8 +1365,8 @@ export function AppointmentQueue({
                     </div>
                   </div>
 
-                  {/* Row 2: Green VITAL SIGNS Bar (shown ONLY after receptionist adds vitals) or BED BOOKING Bar */}
-                  {hasRecordedVisitVitals ? (
+                  {/* Row 2: Green VITAL SIGNS Bar (shown ONLY after receptionist adds vitals) */}
+                  {hasRecordedVisitVitals && (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-[#A7DFC6] bg-[#E8F8F0]/90 px-3.5 py-1.5 backdrop-blur-sm">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-[#1E293B] uppercase">
                         <Activity className="size-3.5 text-[#1E7A56]" />
@@ -1449,25 +1417,6 @@ export function AppointmentQueue({
                         </div>
                       )}
                     </div>
-                  ) : (
-                    appt.type === "BED" &&
-                    appt.bed && (
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-[#A7DFC6] bg-[#E8F8F0]/90 px-3.5 py-1.5 backdrop-blur-sm">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-[#1E293B] uppercase">
-                          <BedDouble className="size-3.5 text-[#1E7A56]" />
-                          BED BOOKING:
-                        </span>
-                        <span className="rounded-full border border-[#1E7A56]/60 bg-white/90 px-2.5 py-0.5 font-mono text-xs font-bold text-[#135D41]">
-                          {appt.bed.label}
-                        </span>
-                        <span className="rounded-full border border-[#1E7A56]/60 bg-white/90 px-2.5 py-0.5 font-mono text-xs font-bold text-[#135D41]">
-                          ₹{appt.bed.pricePerDay}/day
-                        </span>
-                        <span className="rounded-full border border-[#1E7A56]/60 bg-white/90 px-2.5 py-0.5 font-mono text-xs font-bold text-[#135D41]">
-                          {appt.bed.availableCount}/{appt.bed.totalCount} open
-                        </span>
-                      </div>
-                    )
                   )}
 
                   {/* Row 3: Slim Frosted White Metadata Strip (PHONE · DATE & TIME · BLOOD · ALLERGIES) */}
