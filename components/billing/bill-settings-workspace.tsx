@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  CreditCard,
   Loader2,
   Save,
   Settings2,
@@ -21,10 +22,12 @@ import type { BillDetailView } from "@/lib/services/billing";
 
 interface BillSettingsWorkspaceProps {
   initialSettings: BillSettingsView;
+  hasIcu?: boolean;
 }
 
 export function BillSettingsWorkspace({
   initialSettings,
+  hasIcu = true,
 }: BillSettingsWorkspaceProps): React.JSX.Element {
   const [form, setForm] = React.useState<BillSettingsView>(initialSettings);
   const [saving, setSaving] = React.useState(false);
@@ -341,13 +344,22 @@ export function BillSettingsWorkspace({
             rates, and GST rates with live A4 preview.
           </p>
         </div>
-        <Link
-          href="/receptionist/billing"
-          className="glass-btn-secondary h-9 px-4 text-xs"
-        >
-          <ArrowLeft className="size-3.5" />
-          Back to Billing
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/receptionist/subscription"
+            className="glass-btn-secondary h-9 px-4 text-xs"
+          >
+            <CreditCard className="size-3.5 text-[#00685F]" />
+            My Subscription
+          </Link>
+          <Link
+            href="/receptionist/billing"
+            className="glass-btn-secondary h-9 px-4 text-xs"
+          >
+            <ArrowLeft className="size-3.5" />
+            Back to Billing
+          </Link>
+        </div>
       </div>
 
       {error && (
@@ -625,7 +637,9 @@ export function BillSettingsWorkspace({
                   ["outpatientMedicineGstDefaultRate", "OPD Meds Default %"],
                   ["cosmeticGstRate", "Cosmetic Surgery %"],
                 ] as const
-              ).map(([key, label]) => (
+              )
+                .filter(([key]) => hasIcu || key !== "icuRoomGstRate")
+                .map(([key, label]) => (
                 <div key={key} className="space-y-1">
                   <label className="text-[11px] font-bold text-[#475569]">
                     {label}

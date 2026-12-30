@@ -3,6 +3,7 @@ import { BillingWorkspace } from "@/components/billing/billing-workspace";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
 import { getReceptionistBillingDashboard } from "@/lib/services/billing";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 async function BillingContent(): Promise<React.JSX.Element> {
   const user = await requireRole("RECEPTIONIST");
@@ -16,12 +17,17 @@ async function BillingContent(): Promise<React.JSX.Element> {
     );
   }
 
-  const data = await getReceptionistBillingDashboard(user.hospitalId);
+  const [data, sub] = await Promise.all([
+    getReceptionistBillingDashboard(user.hospitalId),
+    getHospitalSubscriptionState(user.hospitalId),
+  ]);
+
   return (
     <BillingWorkspace
       initialPending={data.pendingPatients}
       initialPaidBills={data.paidBills}
       initialSettings={data.settings}
+      hasIcu={sub.hasIcu}
     />
   );
 }

@@ -1,8 +1,10 @@
 import * as React from "react";
+import { redirect } from "next/navigation";
 import { BillSettingsWorkspace } from "@/components/billing/bill-settings-workspace";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
 import { getHospitalBillSettings } from "@/lib/services/bill-settings";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 async function BillSettingsContent(): Promise<React.JSX.Element> {
   const user = await requireRole("RECEPTIONIST");
@@ -16,8 +18,13 @@ async function BillSettingsContent(): Promise<React.JSX.Element> {
     );
   }
 
+  const sub = await getHospitalSubscriptionState(user.hospitalId);
+  if (!sub.hasActivePlan) {
+    redirect("/receptionist/choose-plan");
+  }
+
   const settings = await getHospitalBillSettings(user.hospitalId);
-  return <BillSettingsWorkspace initialSettings={settings} />;
+  return <BillSettingsWorkspace initialSettings={settings} hasIcu={sub.hasIcu} />;
 }
 
 export default function ReceptionistBillSettingsPage(): React.JSX.Element {

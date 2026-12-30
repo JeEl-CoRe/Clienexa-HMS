@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
+import { prisma } from "@/lib/db";
 import { transferBedBooking } from "@/lib/services/bed-bookings";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { transferBedBookingSchema } from "@/lib/validators/bed-booking";
 
 export async function POST(
@@ -41,6 +43,26 @@ export async function POST(
   }
 
   const { id } = await context.params;
+  const targetBed = await prisma.hospitalBed.findFirst({
+    where: {
+      id: parsed.data.targetBedId,
+      hospitalId: guard.user.hospitalId,
+    },
+    select: { wardType: true },
+  });
+  if (targetBed?.wardType === "ICU") {
+    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
+    if (!hasIcu) {
+      return NextResponse.json(
+        {
+          error:
+            "ICU Module is locked on your hospital's current plan. Purchase the ICU Module to transfer patients into ICU beds.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   try {
     const booking = await transferBedBooking({
       bookingId: id,
