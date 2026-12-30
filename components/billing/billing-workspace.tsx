@@ -10,7 +10,6 @@ import {
   Download,
   FileCheck2,
   Loader2,
-  Lock,
   Plus,
   Printer,
   RefreshCw,
@@ -27,7 +26,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
 import {
   BILL_CATEGORY_ORDER,
   formatInr,
@@ -36,15 +34,15 @@ import {
 } from "@/lib/billing/calculations";
 import type { BillSettingsView } from "@/lib/services/bill-settings";
 import type {
-  AdmittedPatientOption,
   BillDetailView,
   BillItemView,
   BillSummaryRow,
+  PendingBillPatientOption,
 } from "@/lib/services/billing";
 
 interface BillingWorkspaceProps {
-  initialAdmitted: AdmittedPatientOption[];
-  initialBills: BillSummaryRow[];
+  initialPending: PendingBillPatientOption[];
+  initialPaidBills: BillSummaryRow[];
   initialSettings: BillSettingsView;
 }
 
@@ -55,14 +53,15 @@ const MANUAL_BILL_CATEGORIES = BILL_CATEGORY_ORDER.filter(
 type GatewayPayMode = "UPI" | "CARD" | "CASH" | "INSURANCE";
 
 export function BillingWorkspace({
-  initialAdmitted,
-  initialBills,
+  initialPending,
+  initialPaidBills,
   initialSettings,
 }: BillingWorkspaceProps): React.JSX.Element {
   const router = useRouter();
-  const [admitted, setAdmitted] =
-    React.useState<AdmittedPatientOption[]>(initialAdmitted);
-  const [bills, setBills] = React.useState<BillSummaryRow[]>(initialBills);
+  const [pendingPatients, setPendingPatients] =
+    React.useState<PendingBillPatientOption[]>(initialPending);
+  const [paidBills, setPaidBills] =
+    React.useState<BillSummaryRow[]>(initialPaidBills);
   const [settings, setSettings] =
     React.useState<BillSettingsView>(initialSettings);
 
@@ -106,26 +105,22 @@ export function BillingWorkspace({
   const [payMode, setPayMode] = React.useState<GatewayPayMode>("UPI");
   const [gatewayOpen, setGatewayOpen] = React.useState(false);
 
-  // Finalize & Discharge confirmation modal
-  const [finalizeOpen, setFinalizeOpen] = React.useState(false);
-  const [finalizeNotes, setFinalizeNotes] = React.useState("");
-
   const [showPrintSheet, setShowPrintSheet] = React.useState(false);
 
-  const isLocked =
+  const isPaid =
     selectedBill !== null &&
-    (selectedBill.isLocked || selectedBill.status !== "PROVISIONAL");
+    (selectedBill.status === "PAID" || selectedBill.isLocked);
 
   const refreshDashboard = React.useCallback(async (): Promise<void> => {
     const res = await fetch("/api/receptionist/bills", { cache: "no-store" });
     if (!res.ok) return;
     const json = (await res.json()) as {
-      admittedPatients: AdmittedPatientOption[];
-      bills: BillSummaryRow[];
+      pendingPatients: PendingBillPatientOption[];
+      paidBills: BillSummaryRow[];
       settings: BillSettingsView;
     };
-    setAdmitted(json.admittedPatients);
-    setBills(json.bills);
+    setPendingPatients(json.pendingPatients);
+    setPaidBills(json.paidBills);
     setSettings(json.settings);
   }, []);
 
@@ -158,9 +153,7 @@ export function BillingWorkspace({
     setNewGstRate(String(gst));
   }
 
-  async function openOrCreateAdmissionBill(
-    bedBookingId: string
-  ): Promise<void> {
+  async function openPendingPatientBill(bedBookingId: string): Promise<void> {
     setError(null);
     setSuccessMsg(null);
     setLoadingBill(true);
@@ -175,20 +168,20 @@ export function BillingWorkspace({
         error?: string;
       };
       if (!res.ok || !json.bill) {
-        setError(json.error ?? "Unable to load patient bill.");
+        setError(json.error ?? "Unable to load pending bill.");
         return;
       }
       setSelectedBill(json.bill);
       syncBillInputs(json.bill);
       await refreshDashboard();
     } catch {
-      setError("Network error while opening bill.");
+      setError("Network error while opening pending bill.");
     } finally {
       setLoadingBill(false);
     }
   }
 
-  async function openExistingBill(billId: string): Promise<void> {
+  async function openPaidBill(billId: string): Promise<void> {
     setError(null);
     setSuccessMsg(null);
     setLoadingBill(true);
@@ -237,7 +230,7 @@ export function BillingWorkspace({
       setSuccessMsg(
         json.addedCount && json.addedCount > 0
           ? `Synced ${json.addedCount} new charge(s) from hospital records.`
-          : "All charges from existing records are already loaded (no duplicates)."
+          : "All charges from hospital records are already up to date."
       );
       await refreshDashboard();
     } catch {
@@ -366,7 +359,7 @@ export function BillingWorkspace({
     }
   }
 
-  async function handleSaveDiscount(): Promise<void> {
+  async function handleApplyDiscount(): Promise<void> {
     if (!selectedBill) return;
     setError(null);
     setSuccessMsg(null);
@@ -385,17 +378,15 @@ export function BillingWorkspace({
         error?: string;
       };
       if (!res.ok || !json.bill) {
-        setError(json.error ?? "Unable to save discount.");
+        setError(json.error ?? "Unable to apply discount.");
         return;
       }
       setSelectedBill(json.bill);
       syncBillInputs(json.bill);
-      setSuccessMsg(
-        "Provisional bill saved with updated discount — bed remains OCCUPIED until Final Bill & Discharge."
-      );
+      setSuccessMsg("Discount applied and bill totals updated.");
       await refreshDashboard();
     } catch {
-      setError("Network error while saving provisional bill.");
+      setError("Network error while applying discount.");
     } finally {
       setBusyAction(null);
     }
@@ -412,10 +403,16 @@ export function BillingWorkspace({
     setGatewayOpen(true);
   }
 
-  async function handleCompleteGatewayPayment(): Promise<void> {
+  async function handleCompleteGatewayPayment(
+    overrideAmount?: number
+  ): Promise<void> {
     if (!selectedBill) return;
-    const amountNum = Number(payAmount);
-    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+    const amountNum =
+      overrideAmount !== undefined ? overrideAmount : Number(payAmount);
+    if (
+      overrideAmount === undefined &&
+      (!Number.isFinite(amountNum) || amountNum <= 0)
+    ) {
       setError("Enter a valid payment amount greater than ₹0.");
       return;
     }
@@ -430,7 +427,7 @@ export function BillingWorkspace({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            amount: amountNum,
+            amount: Math.max(0, amountNum),
             mode: payMode,
             isAdvance: false,
             referenceNo: gatewayRef,
@@ -450,52 +447,14 @@ export function BillingWorkspace({
       syncBillInputs(json.bill);
       setGatewayOpen(false);
       setSuccessMsg(
-        `Payment of ${formatInr(amountNum)} completed via ${payMode} (Ref: ${gatewayRef}). Balance updated.`
-      );
-      await refreshDashboard();
-    } catch {
-      setError("Network error while processing payment.");
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function handleFinalizeBill(): Promise<void> {
-    if (!selectedBill) return;
-    setError(null);
-    setSuccessMsg(null);
-    setBusyAction("finalize");
-    try {
-      const res = await fetch(
-        `/api/receptionist/bills/${selectedBill.id}/finalize`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ notes: finalizeNotes }),
-        }
-      );
-      const json = (await res.json()) as {
-        bill?: BillDetailView;
-        releasedBedNumber?: string | null;
-        error?: string;
-      };
-      if (!res.ok || !json.bill) {
-        setError(json.error ?? "Unable to finalize bill.");
-        return;
-      }
-      setSelectedBill(json.bill);
-      syncBillInputs(json.bill);
-      setFinalizeOpen(false);
-      setFinalizeNotes("");
-      setSuccessMsg(
-        json.releasedBedNumber
-          ? `Final Bill ${json.bill.billNumber} locked! Patient discharged & Bed ${json.releasedBedNumber} is now AVAILABLE.`
-          : `Final Bill ${json.bill.billNumber} locked.`
+        json.bill.status === "PAID"
+          ? `Bill ${json.bill.billNumber} marked PAID (${formatInr(amountNum)} via ${payMode}) and moved to Recent Bills.`
+          : `Payment of ${formatInr(amountNum)} completed via ${payMode} (Ref: ${gatewayRef}). Remaining due: ${formatInr(json.bill.balanceAmount)}.`
       );
       await refreshDashboard();
       router.refresh();
     } catch {
-      setError("Network error while finalizing bill.");
+      setError("Network error while processing payment.");
     } finally {
       setBusyAction(null);
     }
@@ -512,11 +471,12 @@ export function BillingWorkspace({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
-          <h1 className="editorial-heading">Billing &amp; Discharge</h1>
+          <h1 className="editorial-heading">Billing</h1>
           <p className="text-sm text-[#475569]">
-            Day 1 room, nursing, and doctor consultancy fees are added
-            immediately upon bed allotment, Day 2+ adds automatically each new
-            day, and pharmacy charges sync automatically on dispatch.
+            Discharged patients automatically appear in{" "}
+            <strong>Pending Bills</strong> with bed stay days, nursing, doctor
+            consultancy fees, and pharmacy dispatches. Paid bills move to{" "}
+            <strong>Recent Bills</strong>.
           </p>
         </div>
         {selectedBill && (
@@ -557,21 +517,22 @@ export function BillingWorkspace({
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 print:hidden">
-        {/* Left Sidebar: Pending Bills + Recent Bills */}
+        {/* Left Sidebar: Pending Bills (Discharged Only) + Recent Bills (Paid Only) */}
         <aside className="space-y-4 lg:col-span-4">
           <section className="glass-card space-y-3 p-4">
             <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#0F172A]">
               <BedDouble className="size-4 text-[#00685F]" />
-              Admitted &amp; Pending Bills ({admitted.length})
+              Pending Bills ({pendingPatients.length})
             </h2>
-            {admitted.length === 0 ? (
+            {pendingPatients.length === 0 ? (
               <p className="py-3 text-xs text-[#475569]">
-                No currently admitted patients or pending discharge bills. Allot
-                a bed in <strong>Bed Booking</strong> first.
+                No pending bills. When a patient is discharged in{" "}
+                <strong>Bed Booking</strong>, they automatically appear here for
+                billing.
               </p>
             ) : (
               <div className="space-y-2">
-                {admitted.map((adm) => {
+                {pendingPatients.map((adm) => {
                   const isActive =
                     selectedBill?.bedBookingId === adm.bedBookingId;
                   return (
@@ -579,7 +540,7 @@ export function BillingWorkspace({
                       key={adm.bedBookingId}
                       type="button"
                       onClick={() =>
-                        void openOrCreateAdmissionBill(adm.bedBookingId)
+                        void openPendingPatientBill(adm.bedBookingId)
                       }
                       className={`w-full rounded-2xl border p-3 text-left transition-all ${
                         isActive
@@ -591,26 +552,25 @@ export function BillingWorkspace({
                         <span className="truncate text-xs font-extrabold text-[#0F172A]">
                           {adm.patientName}
                         </span>
-                        <span className="rounded-full border border-[#00685F]/30 bg-white/80 px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
-                          {adm.bedNumber}
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-900">
+                          PENDING
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-[#475569]">
-                        {adm.wardLabel} · {adm.bookingNumber}
+                        {adm.bedNumber} · {adm.wardLabel}
                         {adm.doctorName ? ` · ${adm.doctorName}` : ""}
                       </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        {adm.status === "DISCHARGED" && (
-                          <span className="rounded-full border border-amber-400/60 bg-amber-50 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-900">
-                            BED RELEASED · BILL PENDING
-                          </span>
-                        )}
-                        <span className="font-mono text-[10px] text-[#00685F]">
-                          {adm.existingBillNumber
-                            ? `${adm.existingBillNumber} (${adm.existingBillStatus})`
-                            : "Click to open Provisional Bill"}
-                        </span>
-                      </div>
+                      <p className="mt-1 font-mono text-[10px] text-[#00685F]">
+                        {adm.existingBillNumber ?? adm.bookingNumber}
+                        {adm.actualDischargeDate
+                          ? ` · Discharged ${new Date(
+                              adm.actualDischargeDate
+                            ).toLocaleDateString("en-IN", {
+                              day: "2-digit",
+                              month: "short",
+                            })}`
+                          : ""}
+                      </p>
                     </button>
                   );
                 })}
@@ -620,17 +580,19 @@ export function BillingWorkspace({
 
           <section className="glass-card space-y-2.5 p-4">
             <h2 className="text-sm font-extrabold text-[#0F172A]">
-              Recent Bills ({bills.length})
+              Recent Bills ({paidBills.length})
             </h2>
-            {bills.length === 0 ? (
-              <p className="text-xs text-[#475569]">No bills generated yet.</p>
+            {paidBills.length === 0 ? (
+              <p className="text-xs text-[#475569]">
+                No paid bills yet. Completed payments appear here.
+              </p>
             ) : (
               <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                {bills.map((b) => (
+                {paidBills.map((b) => (
                   <button
                     key={b.id}
                     type="button"
-                    onClick={() => void openExistingBill(b.id)}
+                    onClick={() => void openPaidBill(b.id)}
                     className={`w-full rounded-xl border p-2.5 text-left text-xs transition-all ${
                       selectedBill?.id === b.id
                         ? "border-[#00685F] bg-[#E6F4F1]/90"
@@ -641,24 +603,16 @@ export function BillingWorkspace({
                       <span className="font-mono font-bold text-[#0F172A]">
                         {b.billNumber}
                       </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 font-mono text-[9px] font-bold ${
-                          b.status === "FINAL"
-                            ? "bg-[#00685F] text-white"
-                            : b.status === "CANCELLED"
-                              ? "bg-[#FFE4E6] text-[#881337]"
-                              : "bg-amber-100 text-amber-900"
-                        }`}
-                      >
-                        {b.status}
+                      <span className="rounded-full bg-[#00685F] px-2 py-0.5 font-mono text-[9px] font-bold text-white">
+                        PAID
                       </span>
                     </div>
                     <p className="truncate font-semibold text-[#334155]">
                       {b.patientName}
                     </p>
                     <p className="font-mono text-[10px] text-[#475569]">
-                      Total: {formatInr(b.grandTotal)} · Bal:{" "}
-                      {formatInr(b.balanceAmount)}
+                      Total: {formatInr(b.grandTotal)} · Paid:{" "}
+                      {formatInr(b.paidAmount)}
                     </p>
                   </button>
                 ))}
@@ -672,18 +626,18 @@ export function BillingWorkspace({
           {loadingBill ? (
             <div className="glass-card flex items-center justify-center gap-2 py-20 text-sm text-[#475569]">
               <Loader2 className="size-4 animate-spin text-[#00685F]" />
-              Loading bill &amp; auto-charges...
+              Loading bill &amp; hospital charges...
             </div>
           ) : !selectedBill ? (
             <div className="glass-card flex flex-col items-center justify-center gap-2 px-6 py-20 text-center">
               <FileCheck2 className="size-8 text-[#00685F]" />
               <p className="text-base font-extrabold text-[#0F172A]">
-                Select an admitted patient or bill
+                Select a pending or paid bill
               </p>
               <p className="max-w-md text-xs text-[#475569]">
-                Select a patient from <strong>Admitted &amp; Pending Bills</strong>{" "}
-                or <strong>Recent Bills</strong> to view charge line items,
-                totals, and pay the balance.
+                Select a discharged patient from <strong>Pending Bills</strong>{" "}
+                to review charges and accept payment, or click any completed
+                invoice in <strong>Recent Bills</strong>.
               </p>
             </div>
           ) : (
@@ -698,15 +652,12 @@ export function BillingWorkspace({
                       </span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
-                          selectedBill.status === "FINAL"
+                          selectedBill.status === "PAID"
                             ? "bg-[#00685F] text-white"
-                            : selectedBill.status === "CANCELLED"
-                              ? "bg-[#FFE4E6] text-[#881337]"
-                              : "bg-amber-100 text-amber-900"
+                            : "bg-amber-100 text-amber-900"
                         }`}
                       >
                         {selectedBill.status}
-                        {selectedBill.isLocked ? " · LOCKED" : ""}
                       </span>
                     </div>
                     <p className="mt-1 text-base font-extrabold text-[#0F172A]">
@@ -723,7 +674,7 @@ export function BillingWorkspace({
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    {!isLocked && (
+                    {!isPaid && (
                       <button
                         type="button"
                         disabled={busyAction !== null}
@@ -755,7 +706,7 @@ export function BillingWorkspace({
                   <h3 className="text-sm font-extrabold text-[#0F172A]">
                     Charge Line Items ({selectedBill.items.length})
                   </h3>
-                  {!isLocked && (
+                  {!isPaid && (
                     <div className="flex items-center gap-2 text-xs">
                       <span className="font-bold text-[#475569]">Discount:</span>
                       <select
@@ -779,7 +730,7 @@ export function BillingWorkspace({
                       <button
                         type="button"
                         disabled={busyAction === "discount"}
-                        onClick={() => void handleSaveDiscount()}
+                        onClick={() => void handleApplyDiscount()}
                         className="glass-btn-secondary h-8 px-3 text-xs"
                       >
                         Apply
@@ -798,7 +749,7 @@ export function BillingWorkspace({
                         <th className="py-2 pr-2 text-right font-bold">Qty</th>
                         <th className="py-2 pr-2 text-right font-bold">GST%</th>
                         <th className="py-2 pr-2 text-right font-bold">Total</th>
-                        {!isLocked && (
+                        {!isPaid && (
                           <th className="py-2 text-right font-bold">Actions</th>
                         )}
                       </tr>
@@ -845,7 +796,7 @@ export function BillingWorkspace({
                           <td className="py-2 pr-2 text-right font-mono font-bold">
                             {formatInr(item.totalAmount)}
                           </td>
-                          {!isLocked && (
+                          {!isPaid && (
                             <td className="py-2 text-right whitespace-nowrap">
                               {item.category === "PHARMACY" ? (
                                 <span className="font-mono text-[10px] font-semibold text-[#64748B]">
@@ -881,7 +832,7 @@ export function BillingWorkspace({
                 </div>
 
                 {/* Manual Add Charge Row */}
-                {!isLocked && (
+                {!isPaid && (
                   <form
                     onSubmit={handleAddItem}
                     className="grid grid-cols-1 gap-2 rounded-2xl border border-[#00685F]/20 bg-[#E6F4F1]/35 p-3 sm:grid-cols-12"
@@ -978,11 +929,10 @@ export function BillingWorkspace({
                   </div>
                   <div className="glass-inset p-3">
                     <p className="text-[10px] font-bold text-[#475569] uppercase">
-                      Paid (Adv: {formatInr(selectedBill.advancePaid)}
+                      Paid
                       {selectedBill.pharmacyPaid > 0
-                        ? ` · Pharm: ${formatInr(selectedBill.pharmacyPaid)}`
+                        ? ` (Pharm: ${formatInr(selectedBill.pharmacyPaid)})`
                         : ""}
-                      )
                     </p>
                     <p className="font-mono text-lg font-extrabold text-[#00685F]">
                       {formatInr(selectedBill.paidAmount)}
@@ -992,7 +942,13 @@ export function BillingWorkspace({
                     <p className="text-[10px] font-bold text-[#475569] uppercase">
                       Balance Due
                     </p>
-                    <p className="font-mono text-lg font-extrabold text-[#B45309]">
+                    <p
+                      className={`font-mono text-lg font-extrabold ${
+                        selectedBill.balanceAmount <= 0
+                          ? "text-[#00685F]"
+                          : "text-[#B45309]"
+                      }`}
+                    >
                       {formatInr(selectedBill.balanceAmount)}
                     </p>
                   </div>
@@ -1021,156 +977,152 @@ export function BillingWorkspace({
                     </span>
                   </div>
                 )}
+              </div>
 
-                {/* Bill Actions (Provisional Save + Final Bill & Discharge — Cancel Bill removed) */}
-                {!isLocked && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+              {/* 3. Payments Section LAST (Pay -> Payment Gateway -> Auto-Marked PAID) */}
+              <div className="glass-card space-y-4 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#0F172A]">
+                    <Wallet className="size-4 text-[#00685F]" />
+                    Payments
+                  </h3>
+                  {isPaid ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00685F] px-3 py-1 text-xs font-bold text-white">
+                      <CheckCircle2 className="size-3.5" />
+                      PAID — ₹0.00 Due
+                    </span>
+                  ) : (
+                    <span className="font-mono text-xs font-bold text-[#B45309]">
+                      Pending Balance: {formatInr(selectedBill.balanceAmount)}
+                    </span>
+                  )}
+                </div>
+
+                {!isPaid && selectedBill.balanceAmount > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00685F]/25 bg-[#E6F4F1]/45 p-4">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[10px] font-bold tracking-wide text-[#475569] uppercase">
+                          Amount to Pay (₹)
+                        </span>
+                        <input
+                          type="number"
+                          min={0.01}
+                          step="0.01"
+                          value={payAmount}
+                          onChange={(e) => setPayAmount(e.target.value)}
+                          className="glass-input h-10 w-36 px-3 font-mono text-sm font-bold"
+                        />
+                      </label>
+
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10px] font-bold tracking-wide text-[#475569] uppercase">
+                          Payment Mode
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              { id: "UPI", label: "UPI" },
+                              { id: "CARD", label: "Card" },
+                              { id: "CASH", label: "Cash" },
+                              { id: "INSURANCE", label: "Insurance" },
+                            ] as const
+                          ).map((mode) => (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              onClick={() => setPayMode(mode.id)}
+                              className={`h-10 rounded-full border px-3.5 text-xs font-bold transition-all ${
+                                payMode === mode.id
+                                  ? "border-[#00685F] bg-[#00685F] text-white"
+                                  : "border-slate-300/80 bg-white/80 text-[#334155] hover:bg-white"
+                              }`}
+                            >
+                              {mode.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
                     <button
                       type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => void handleSaveDiscount()}
-                      className="glass-btn-secondary h-9 px-4 text-xs"
+                      disabled={busyAction !== null || payablePreview <= 0}
+                      onClick={handleOpenGateway}
+                      className="glass-btn-solid h-11 px-6 text-sm"
                     >
-                      Provisional Bill (Save)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        busyAction !== null || selectedBill.items.length === 0
-                      }
-                      onClick={() => setFinalizeOpen(true)}
-                      className="glass-btn-solid h-9 px-4 text-xs"
-                    >
-                      <Lock className="size-3.5" />
-                      Final Bill &amp; Discharge
+                      <CreditCard className="size-4" />
+                      Pay {payablePreview > 0 ? formatInr(payablePreview) : ""}
                     </button>
                   </div>
                 )}
-              </div>
 
-              {/* 3. Payments Section LAST (Pay -> Payment Gateway, Record removed) */}
-              {selectedBill.status !== "CANCELLED" && (
-                <div className="glass-card space-y-4 p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#0F172A]">
-                      <Wallet className="size-4 text-[#00685F]" />
-                      Payments
-                    </h3>
-                    {selectedBill.balanceAmount <= 0 ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-3 py-1 text-xs font-bold text-[#003732]">
-                        <CheckCircle2 className="size-3.5 text-[#00685F]" />
-                        Payment Complete — ₹0.00 Due
-                      </span>
-                    ) : (
-                      <span className="font-mono text-xs font-bold text-[#B45309]">
-                        Payable Balance: {formatInr(selectedBill.balanceAmount)}
-                      </span>
-                    )}
+                {!isPaid && selectedBill.balanceAmount <= 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00685F]/25 bg-[#E6F4F1]/55 p-4 text-xs">
+                    <p className="font-semibold text-[#003732]">
+                      Balance due is ₹0.00. Confirm to mark this bill as{" "}
+                      <strong>PAID</strong> and move it to Recent Bills.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleCompleteGatewayPayment(0)}
+                      className="glass-btn-solid h-10 px-5 text-xs"
+                    >
+                      {busyAction === "payment" ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <>
+                          <CheckCircle2 className="size-3.5" />
+                          Mark as Paid
+                        </>
+                      )}
+                    </button>
                   </div>
+                )}
 
-                  {selectedBill.balanceAmount > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00685F]/25 bg-[#E6F4F1]/45 p-4">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <label className="flex flex-col gap-1">
-                          <span className="text-[10px] font-bold tracking-wide text-[#475569] uppercase">
-                            Amount to Pay (₹)
-                          </span>
-                          <input
-                            type="number"
-                            min={0.01}
-                            step="0.01"
-                            value={payAmount}
-                            onChange={(e) => setPayAmount(e.target.value)}
-                            className="glass-input h-10 w-36 px-3 font-mono text-sm font-bold"
-                          />
-                        </label>
-
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[10px] font-bold tracking-wide text-[#475569] uppercase">
-                            Payment Mode
-                          </span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {(
-                              [
-                                { id: "UPI", label: "UPI" },
-                                { id: "CARD", label: "Card" },
-                                { id: "CASH", label: "Cash" },
-                                { id: "INSURANCE", label: "Insurance" },
-                              ] as const
-                            ).map((mode) => (
-                              <button
-                                key={mode.id}
-                                type="button"
-                                onClick={() => setPayMode(mode.id)}
-                                className={`h-10 rounded-full border px-3.5 text-xs font-bold transition-all ${
-                                  payMode === mode.id
-                                    ? "border-[#00685F] bg-[#00685F] text-white"
-                                    : "border-slate-300/80 bg-white/80 text-[#334155] hover:bg-white"
-                                }`}
-                              >
-                                {mode.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={busyAction !== null || payablePreview <= 0}
-                        onClick={handleOpenGateway}
-                        className="glass-btn-solid h-11 px-6 text-sm"
+                {selectedBill.payments.length > 0 && (
+                  <div className="space-y-1.5 text-xs">
+                    <p className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
+                      Completed Payments ({selectedBill.payments.length})
+                    </p>
+                    {selectedBill.payments.map((p) => (
+                      <div
+                        key={p.id}
+                        className="glass-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2"
                       >
-                        <CreditCard className="size-4" />
-                        Pay{" "}
-                        {payablePreview > 0 ? formatInr(payablePreview) : ""}
-                      </button>
-                    </div>
-                  )}
-
-                  {selectedBill.payments.length > 0 && (
-                    <div className="space-y-1.5 text-xs">
-                      <p className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
-                        Completed Payments ({selectedBill.payments.length})
-                      </p>
-                      {selectedBill.payments.map((p) => (
-                        <div
-                          key={p.id}
-                          className="glass-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-                        >
-                          <span className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0F172A]">
-                            <span>
-                              {p.mode}
-                              {p.isAdvance ? " (Advance)" : ""}
-                            </span>
-                            {p.isPharmacyPayment && (
-                              <span className="rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
-                                Paid at Pharmacy
-                              </span>
-                            )}
-                            {p.sourceRef?.startsWith("auto:docpay:") && (
-                              <span className="rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
-                                1st Consultancy Paid
-                              </span>
-                            )}
-                            <span>
-                              ·{" "}
-                              <span className="font-mono">
-                                {formatInr(p.amount)}
-                              </span>
-                              {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
-                            </span>
+                        <span className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0F172A]">
+                          <span>
+                            {p.mode}
+                            {p.isAdvance ? " (Advance)" : ""}
                           </span>
-                          <span className="font-mono text-[10px] text-[#475569]">
-                            {new Date(p.paidAt).toLocaleString("en-IN")} ·{" "}
-                            {p.receivedByName}
+                          {p.isPharmacyPayment && (
+                            <span className="rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
+                              Paid at Pharmacy
+                            </span>
+                          )}
+                          {p.sourceRef?.startsWith("auto:docpay:") && (
+                            <span className="rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
+                              1st Consultancy Paid
+                            </span>
+                          )}
+                          <span>
+                            ·{" "}
+                            <span className="font-mono">
+                              {formatInr(p.amount)}
+                            </span>
+                            {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
                           </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#475569]">
+                          {new Date(p.paidAt).toLocaleString("en-IN")} ·{" "}
+                          {p.receivedByName}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </>
           )}
         </section>
@@ -1237,8 +1189,9 @@ export function BillingWorkspace({
                     Payment Gateway Integration Point:
                   </strong>{" "}
                   Live payment gateway (Razorpay / UPI / Card) will be connected
-                  here. Confirm below to complete this payment now and update
-                  the bill balance.
+                  here. Once full payment completes, the bill automatically
+                  becomes <strong>PAID</strong> and moves to{" "}
+                  <strong>Recent Bills</strong>.
                 </p>
               </div>
 
@@ -1344,73 +1297,6 @@ export function BillingWorkspace({
               </Button>
             </div>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Finalize & Discharge Confirmation Modal */}
-      <Dialog open={finalizeOpen} onOpenChange={setFinalizeOpen}>
-        <DialogContent className="rounded-3xl bg-white p-6 sm:max-w-md">
-          {selectedBill && (
-            <div className="space-y-4">
-              <DialogHeader>
-                <DialogTitle className="text-base font-extrabold text-[#0F172A]">
-                  Confirm Final Bill &amp; Discharge
-                </DialogTitle>
-                <DialogDescription className="text-xs text-[#475569]">
-                  This will permanently <strong>lock</strong>{" "}
-                  {selectedBill.billNumber}
-                  {selectedBill.bedLabel
-                    ? `, save discharge date/time, close the admission, and mark ${selectedBill.bedLabel} as AVAILABLE.`
-                    : "."}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-1 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                <p>
-                  <strong>Patient:</strong> {selectedBill.patient.name}
-                </p>
-                <p>
-                  <strong>Grand Total:</strong>{" "}
-                  {formatInr(selectedBill.grandTotal)}
-                </p>
-                <p>
-                  <strong>Total Paid:</strong>{" "}
-                  {formatInr(selectedBill.paidAmount)}
-                </p>
-                <p>
-                  <strong>Balance Due:</strong>{" "}
-                  {formatInr(selectedBill.balanceAmount)}
-                </p>
-              </div>
-              <Textarea
-                rows={2}
-                placeholder="Discharge remarks (optional)"
-                value={finalizeNotes}
-                onChange={(e) => setFinalizeNotes(e.target.value)}
-                className="text-xs"
-              />
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setFinalizeOpen(false)}
-                >
-                  Keep Provisional
-                </Button>
-                <Button
-                  type="button"
-                  disabled={busyAction === "finalize"}
-                  onClick={() => void handleFinalizeBill()}
-                  className="bg-[#00685F] text-white hover:bg-[#00524B]"
-                >
-                  {busyAction === "finalize" ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    "Confirm Final Bill & Discharge"
-                  )}
-                </Button>
-              </div>
-            </div>
-          )}
         </DialogContent>
       </Dialog>
     </div>

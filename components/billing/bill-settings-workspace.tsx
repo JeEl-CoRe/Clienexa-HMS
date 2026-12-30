@@ -258,10 +258,8 @@ export function BillSettingsWorkspace({
     return {
       id: "preview",
       billNumber: `${(form.billPrefix || "INV").toUpperCase()}-2026-0001`,
-      billType: "FINAL",
-      status: "FINAL",
+      status: "PAID",
       isLocked: true,
-      isOutpatientSale: false,
       bedBookingId: "sample",
       admissionNumber: "BED-2026-SAMPLE",
       admissionDate: nowIso,
@@ -278,9 +276,7 @@ export function BillSettingsWorkspace({
       discountType: "FLAT",
       discountValue: 0,
       notes: null,
-      cancelReason: null,
-      finalizedAt: nowIso,
-      cancelledAt: null,
+      paidAt: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso,
       patient: {

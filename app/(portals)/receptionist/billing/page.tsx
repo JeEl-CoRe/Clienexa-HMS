@@ -19,8 +19,8 @@ async function BillingContent(): Promise<React.JSX.Element> {
   const data = await getReceptionistBillingDashboard(user.hospitalId);
   return (
     <BillingWorkspace
-      initialAdmitted={data.admittedPatients}
-      initialBills={data.bills}
+      initialPending={data.pendingPatients}
+      initialPaidBills={data.paidBills}
       initialSettings={data.settings}
     />
   );

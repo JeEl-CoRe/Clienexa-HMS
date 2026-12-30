@@ -46,7 +46,7 @@ export function PrintableBill({
   );
 
   const titleText =
-    bill.billType === "FINAL" ? "FINAL BILL" : "PROVISIONAL BILL";
+    bill.status === "PAID" ? "HOSPITAL BILL — PAID" : "HOSPITAL BILL — PENDING";
 
   return (
     <article
@@ -114,7 +114,6 @@ export function PrintableBill({
           }`}
         >
           {titleText}
-          {bill.status === "CANCELLED" ? " — CANCELLED" : ""}
         </p>
       </div>
 
@@ -153,13 +152,11 @@ export function PrintableBill({
           </p>
           <p>
             <span className="font-bold">Bill Date:</span>{" "}
-            {fmtDate(bill.finalizedAt ?? bill.createdAt, true)}
+            {fmtDate(bill.paidAt ?? bill.createdAt, true)}
           </p>
           <p>
             <span className="font-bold">Admission No.:</span>{" "}
-            <span className="font-mono">
-              {bill.admissionNumber ?? (bill.isOutpatientSale ? "OPD / Retail" : "—")}
-            </span>
+            <span className="font-mono">{bill.admissionNumber ?? "—"}</span>
           </p>
           <p>
             <span className="font-bold">Admission Date:</span>{" "}
@@ -353,13 +350,6 @@ export function PrintableBill({
                   </p>
                 ))}
               </div>
-            </div>
-          )}
-
-          {bill.cancelReason && (
-            <div className="border border-neutral-800 bg-neutral-100 p-2.5">
-              <p className="font-bold uppercase">Cancellation Reason</p>
-              <p>{bill.cancelReason}</p>
             </div>
           )}
         </div>

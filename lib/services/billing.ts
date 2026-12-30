@@ -26,8 +26,6 @@ import type {
 } from "@/lib/validators/billing";
 import {
   BedBookingStatus,
-  BedStatus,
-  BedType,
   BillChargeCategory,
   BillStatus,
   BillType,
@@ -37,6 +35,12 @@ import {
   Prisma,
   Role,
 } from "@/lib/generated/prisma/client";
+
+export type PublicBillStatus = "PENDING" | "PAID";
+
+function toPublicBillStatus(status: BillStatus): PublicBillStatus {
+  return status === BillStatus.FINAL ? "PAID" : "PENDING";
+}
 
 function num(value: unknown): number {
   if (typeof value === "number") return value;
@@ -91,10 +95,8 @@ export interface BillPharmacySummary {
 export interface BillDetailView {
   id: string;
   billNumber: string;
-  billType: "PROVISIONAL" | "FINAL";
-  status: "PROVISIONAL" | "FINAL" | "CANCELLED";
+  status: PublicBillStatus;
   isLocked: boolean;
-  isOutpatientSale: boolean;
   bedBookingId: string | null;
   admissionNumber: string | null;
   admissionDate: string | null;
@@ -117,9 +119,7 @@ export interface BillDetailView {
   balanceAmount: number;
   pharmacySummary: BillPharmacySummary;
   notes: string | null;
-  cancelReason: string | null;
-  finalizedAt: string | null;
-  cancelledAt: string | null;
+  paidAt: string | null;
   createdAt: string;
   updatedAt: string;
   patient: {
@@ -141,26 +141,23 @@ export interface BillDetailView {
 export interface BillSummaryRow {
   id: string;
   billNumber: string;
-  billType: "PROVISIONAL" | "FINAL";
-  status: "PROVISIONAL" | "FINAL" | "CANCELLED";
+  status: "PAID";
   isLocked: boolean;
-  isOutpatientSale: boolean;
   patientName: string;
   admissionNumber: string | null;
   bedLabel: string | null;
   grandTotal: number;
   paidAmount: number;
   balanceAmount: number;
+  paidAt: string | null;
   createdAt: string;
 }
 
-export interface AdmittedPatientOption {
+export interface PendingBillPatientOption {
   bedBookingId: string;
   bookingNumber: string;
   bookingType: "ROUTINE" | "EMERGENCY";
-  status: "BOOKED" | "OCCUPIED" | "DISCHARGED";
   admissionDate: string;
-  expectedDischargeDate: string | null;
   actualDischargeDate: string | null;
   bedNumber: string;
   wardType: string;
@@ -172,14 +169,7 @@ export interface AdmittedPatientOption {
   doctorName: string | null;
   existingBillId: string | null;
   existingBillNumber: string | null;
-  existingBillStatus: "PROVISIONAL" | "FINAL" | "CANCELLED" | null;
-}
-
-export interface OutpatientOption {
-  id: string;
-  name: string;
-  phone: string | null;
-  email: string;
+  existingBillStatus: "PENDING" | null;
 }
 
 const BILL_DETAIL_INCLUDE = {
@@ -268,10 +258,8 @@ function formatBillDetail(
   return {
     id: row.id,
     billNumber: row.billNumber,
-    billType: row.billType,
-    status: row.status,
-    isLocked: row.isLocked,
-    isOutpatientSale: row.isOutpatientSale,
+    status: toPublicBillStatus(row.status),
+    isLocked: row.isLocked || row.status === BillStatus.FINAL,
     bedBookingId: row.bedBookingId,
     admissionNumber:
       row.admissionNumberSnapshot ?? row.bedBooking?.bookingNumber ?? null,
@@ -311,9 +299,7 @@ function formatBillDetail(
       dueFromPharmacy: pharmacyDue,
     },
     notes: row.notes,
-    cancelReason: row.cancelReason,
-    finalizedAt: row.finalizedAt ? row.finalizedAt.toISOString() : null,
-    cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,
+    paidAt: row.finalizedAt ? row.finalizedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     patient: {
@@ -371,7 +357,7 @@ function formatBillDetail(
 async function recalculateAndPersistBillTotals(
   tx: Prisma.TransactionClient,
   billId: string
-): Promise<void> {
+): Promise<ReturnType<typeof computeBillTotals>> {
   const bill = await tx.bill.findUniqueOrThrow({
     where: { id: billId },
     select: {
@@ -404,6 +390,8 @@ async function recalculateAndPersistBillTotals(
     where: { id: billId },
     data: totals,
   });
+
+  return totals;
 }
 
 async function generateNextBillNumber(
@@ -440,35 +428,6 @@ async function generateNextBillNumber(
 
   const seq = Math.max(1, updated.nextBillSeq - 1);
   return `${updated.billPrefix}-${year}-${String(seq).padStart(4, "0")}`;
-}
-
-async function syncLegacyBedCategoryCounter(
-  tx: Prisma.TransactionClient,
-  hospitalId: string,
-  wardType: BedType
-): Promise<void> {
-  const [totalCount, occupiedCount, maintenanceCount] = await Promise.all([
-    tx.hospitalBed.count({ where: { hospitalId, wardType } }),
-    tx.hospitalBed.count({
-      where: { hospitalId, wardType, status: BedStatus.OCCUPIED },
-    }),
-    tx.hospitalBed.count({
-      where: { hospitalId, wardType, status: BedStatus.MAINTENANCE },
-    }),
-  ]);
-
-  const available = Math.max(0, totalCount - occupiedCount - maintenanceCount);
-  const nextStatus: BedStatus =
-    available > 0
-      ? BedStatus.AVAILABLE
-      : maintenanceCount > 0 && occupiedCount === 0
-        ? BedStatus.MAINTENANCE
-        : BedStatus.OCCUPIED;
-
-  await tx.bed.updateMany({
-    where: { hospitalId, type: wardType },
-    data: { totalCount, occupiedCount, maintenanceCount, status: nextStatus },
-  });
 }
 
 async function autoSyncChargesIntoBill(
@@ -1066,11 +1025,10 @@ async function autoSyncChargesIntoBill(
 }
 
 /**
- * Creates (if missing) or updates a PROVISIONAL inpatient bill for a BedBooking inside the caller's transaction.
- * Called immediately when a bed is allotted (Day 1 + Doctor Consultancy Fee) AND when a bed is released/discharged
- * so stay days, doctor consultancy fee, and pharmacy charges are always present right away.
+ * Creates (if missing) or updates a PENDING bill strictly for a DISCHARGED BedBooking.
+ * No mid-stay bills are created while a patient is still admitted.
  */
-export async function ensureProvisionalBillForBookingTx(
+export async function ensurePendingBillForDischargedBookingTx(
   tx: Prisma.TransactionClient,
   params: {
     hospitalId: string;
@@ -1103,7 +1061,7 @@ export async function ensureProvisionalBillForBookingTx(
       },
     },
   });
-  if (!booking) return null;
+  if (!booking || booking.status !== BedBookingStatus.DISCHARGED) return null;
 
   const settingRow = await tx.billSetting.findUnique({
     where: { hospitalId: params.hospitalId },
@@ -1266,9 +1224,9 @@ export async function ensureProvisionalBillForBookingTx(
 }
 
 /**
- * Syncs newly dispensed pharmacy orders and pharmacy counter payments into a patient's
- * currently open PROVISIONAL bill (prioritizing inpatient admission bills first) inside
- * the caller's transaction.
+ * Syncs newly dispensed pharmacy orders into a patient's open PENDING bill (only if they
+ * are already discharged and have an unpaid pending bill). Never creates mid-stay bills
+ * while a patient is still admitted — discharged patients pull all stay pharmacy orders at discharge.
  */
 export async function syncOpenInpatientBillForPatientTx(
   tx: Prisma.TransactionClient,
@@ -1278,11 +1236,12 @@ export async function syncOpenInpatientBillForPatientTx(
     actorUserId: string;
   }
 ): Promise<boolean> {
-  let openBill = await tx.bill.findFirst({
+  const openBill = await tx.bill.findFirst({
     where: {
       hospitalId: params.hospitalId,
       patientId: params.patientId,
       bedBookingId: { not: null },
+      bedBooking: { status: BedBookingStatus.DISCHARGED },
       status: BillStatus.PROVISIONAL,
       isLocked: false,
     },
@@ -1295,46 +1254,7 @@ export async function syncOpenInpatientBillForPatientTx(
     },
   });
 
-  // Fallback to any open unlocked PROVISIONAL bill (e.g. OPD bill) if no open inpatient bill exists
-  if (!openBill) {
-    openBill = await tx.bill.findFirst({
-      where: {
-        hospitalId: params.hospitalId,
-        patientId: params.patientId,
-        status: BillStatus.PROVISIONAL,
-        isLocked: false,
-      },
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        bedBookingId: true,
-        isOutpatientSale: true,
-        gstConfigSnapshot: true,
-      },
-    });
-  }
-
-  // If the patient has an active or recently discharged unfinalized bed booking without a bill yet, create it
-  if (!openBill) {
-    const activeBooking = await tx.bedBooking.findFirst({
-      where: {
-        hospitalId: params.hospitalId,
-        patientId: params.patientId,
-        status: { in: [BedBookingStatus.BOOKED, BedBookingStatus.OCCUPIED] },
-      },
-      orderBy: { admissionDate: "desc" },
-      select: { id: true },
-    });
-    if (activeBooking) {
-      const createdId = await ensureProvisionalBillForBookingTx(tx, {
-        hospitalId: params.hospitalId,
-        bedBookingId: activeBooking.id,
-        actorUserId: params.actorUserId,
-      });
-      return Boolean(createdId);
-    }
-    return false;
-  }
+  if (!openBill) return false;
 
   const settingRow = await tx.billSetting.findUnique({
     where: { hospitalId: params.hospitalId },
@@ -1387,19 +1307,19 @@ export async function syncOpenInpatientBillForPatientTx(
 export async function getReceptionistBillingDashboard(
   hospitalId: string
 ): Promise<{
-  admittedPatients: AdmittedPatientOption[];
-  outpatients: OutpatientOption[];
-  bills: BillSummaryRow[];
+  pendingPatients: PendingBillPatientOption[];
+  paidBills: BillSummaryRow[];
   settings: Awaited<ReturnType<typeof getHospitalBillSettings>>;
 }> {
   const settings = await getHospitalBillSettings(hospitalId);
   const gstConfig = extractGstConfig(settings);
 
-  // Immediately advance Day 2+ stay charges and sync any missing doctor fee / pharmacy orders on open provisional bills
-  const openInpatientBills = await prisma.bill.findMany({
+  // Sync open PENDING bills strictly for DISCHARGED patients
+  const openDischargedBills = await prisma.bill.findMany({
     where: {
       hospitalId,
       bedBookingId: { not: null },
+      bedBooking: { status: BedBookingStatus.DISCHARGED },
       status: BillStatus.PROVISIONAL,
       isLocked: false,
     },
@@ -1413,9 +1333,9 @@ export async function getReceptionistBillingDashboard(
     },
   });
 
-  if (openInpatientBills.length > 0) {
+  if (openDischargedBills.length > 0) {
     await prisma.$transaction(async (tx) => {
-      for (const bill of openInpatientBills) {
+      for (const bill of openDischargedBills) {
         const billGst: GstRatesConfig =
           bill.gstConfigSnapshot && typeof bill.gstConfigSnapshot === "object"
             ? {
@@ -1443,24 +1363,17 @@ export async function getReceptionistBillingDashboard(
     });
   }
 
-  const [bookingsForBilling, recentBills, patients] = await Promise.all([
+  const [dischargedPendingBookings, paidBillRows] = await Promise.all([
+    // Pending Bills: strictly DISCHARGED patients who have NOT paid yet
     prisma.bedBooking.findMany({
       where: {
         hospitalId,
-        OR: [
-          {
-            status: { in: [BedBookingStatus.BOOKED, BedBookingStatus.OCCUPIED] },
-          },
-          // Keep discharged patients visible in Billing until their Final Bill is locked
-          {
-            status: BedBookingStatus.DISCHARGED,
-            NOT: {
-              bills: { some: { status: BillStatus.FINAL } },
-            },
-          },
-        ],
+        status: BedBookingStatus.DISCHARGED,
+        NOT: {
+          bills: { some: { status: BillStatus.FINAL } },
+        },
       },
-      orderBy: [{ admissionDate: "desc" }],
+      orderBy: [{ actualDischargeDate: "desc" }, { admissionDate: "desc" }],
       take: 100,
       include: {
         bed: {
@@ -1479,52 +1392,33 @@ export async function getReceptionistBillingDashboard(
           },
         },
         bills: {
-          where: { status: { not: BillStatus.CANCELLED } },
+          where: { status: BillStatus.PROVISIONAL },
           orderBy: { createdAt: "desc" },
           take: 1,
-          select: { id: true, billNumber: true, status: true },
+          select: { id: true, billNumber: true },
         },
       },
     }),
+    // Recent Bills: strictly PAID bills ONLY
     prisma.bill.findMany({
-      where: { hospitalId },
-      orderBy: [{ createdAt: "desc" }],
+      where: {
+        hospitalId,
+        status: BillStatus.FINAL,
+      },
+      orderBy: [{ finalizedAt: "desc" }, { updatedAt: "desc" }],
       take: 100,
       include: {
         patient: { select: { name: true } },
       },
     }),
-    prisma.user.findMany({
-      where: {
-        role: Role.PATIENT,
-        isActive: true,
-        OR: [
-          { patientAppointments: { some: { hospitalId } } },
-          { patientBedBookings: { some: { hospitalId } } },
-          { patientPrescriptions: { some: { hospitalId } } },
-          { patientBills: { some: { hospitalId } } },
-        ],
-      },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, email: true },
-    }),
   ]);
 
   return {
-    admittedPatients: bookingsForBilling.map((b) => ({
+    pendingPatients: dischargedPendingBookings.map((b) => ({
       bedBookingId: b.id,
       bookingNumber: b.bookingNumber,
       bookingType: b.bookingType,
-      status:
-        b.status === BedBookingStatus.BOOKED
-          ? "BOOKED"
-          : b.status === BedBookingStatus.OCCUPIED
-            ? "OCCUPIED"
-            : "DISCHARGED",
       admissionDate: b.admissionDate.toISOString(),
-      expectedDischargeDate: b.expectedDischargeDate
-        ? b.expectedDischargeDate.toISOString()
-        : null,
       actualDischargeDate: b.actualDischargeDate
         ? b.actualDischargeDate.toISOString()
         : null,
@@ -1541,22 +1435,20 @@ export async function getReceptionistBillingDashboard(
         null,
       existingBillId: b.bills[0]?.id ?? null,
       existingBillNumber: b.bills[0]?.billNumber ?? null,
-      existingBillStatus: b.bills[0]?.status ?? null,
+      existingBillStatus: b.bills[0] ? "PENDING" : null,
     })),
-    outpatients: patients,
-    bills: recentBills.map((bill) => ({
+    paidBills: paidBillRows.map((bill) => ({
       id: bill.id,
       billNumber: bill.billNumber,
-      billType: bill.billType,
-      status: bill.status,
-      isLocked: bill.isLocked,
-      isOutpatientSale: bill.isOutpatientSale,
+      status: "PAID" as const,
+      isLocked: true,
       patientName: bill.patient.name,
       admissionNumber: bill.admissionNumberSnapshot,
       bedLabel: bill.bedLabelSnapshot,
       grandTotal: num(bill.grandTotal),
       paidAmount: num(bill.paidAmount),
       balanceAmount: num(bill.balanceAmount),
+      paidAt: bill.finalizedAt ? bill.finalizedAt.toISOString() : null,
       createdAt: bill.createdAt.toISOString(),
     })),
     settings,
@@ -1630,9 +1522,7 @@ export async function getHospitalBillDetail(params: {
 export async function createOrOpenHospitalBill(params: {
   hospitalId: string;
   actorUserId: string;
-  bedBookingId?: string;
-  patientId?: string;
-  isOutpatientSale?: boolean;
+  bedBookingId: string;
   notes?: string;
 }): Promise<BillDetailView> {
   const settings = await getHospitalBillSettings(params.hospitalId);
@@ -1640,146 +1530,92 @@ export async function createOrOpenHospitalBill(params: {
   const gstConfig = extractGstConfig(settings);
 
   const billId = await prisma.$transaction(async (tx) => {
-    if (params.bedBookingId) {
-      // Return existing provisional/final bill for this admission if one is already open
-      const existing = await tx.bill.findFirst({
-        where: {
-          hospitalId: params.hospitalId,
-          bedBookingId: params.bedBookingId,
-          status: { in: [BillStatus.PROVISIONAL, BillStatus.FINAL] },
-        },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          status: true,
-          isLocked: true,
-          patientId: true,
-          bedBookingId: true,
-          isOutpatientSale: true,
-          gstConfigSnapshot: true,
-        },
-      });
-      if (existing) {
-        if (!existing.isLocked && existing.status === BillStatus.PROVISIONAL) {
-          const existingGst: GstRatesConfig =
-            existing.gstConfigSnapshot &&
-            typeof existing.gstConfigSnapshot === "object"
-              ? {
-                  ...DEFAULT_GST_RATES,
-                  ...(existing.gstConfigSnapshot as Partial<GstRatesConfig>),
-                }
-              : gstConfig;
-          await autoSyncChargesIntoBill(tx, {
-            billId: existing.id,
-            hospitalId: params.hospitalId,
-            patientId: existing.patientId,
-            bedBookingId: existing.bedBookingId,
-            isOutpatientSale: existing.isOutpatientSale,
-            actorUserId: params.actorUserId,
-            gstConfig: existingGst,
-            nursingRatePerDay: settings.nursingRatePerDay,
-            defaultConsultationFee: settings.defaultConsultationFee,
-            defaultLabRate: settings.defaultLabRate,
-            defaultMedicinePrice: settings.defaultMedicinePrice,
-          });
-          await recalculateAndPersistBillTotals(tx, existing.id);
-        }
-        return existing.id;
-      }
-
-      const booking = await tx.bedBooking.findFirst({
-        where: { id: params.bedBookingId, hospitalId: params.hospitalId },
-        include: {
-          bed: true,
-          doctor: { include: { user: { select: { name: true } } } },
-        },
-      });
-      if (!booking) throw new Error("ADMISSION_NOT_FOUND");
-
-      const billNumber = await generateNextBillNumber(
-        tx,
-        params.hospitalId,
-        settings
-      );
-      const created = await tx.bill.create({
-        data: {
-          billNumber,
-          hospitalId: params.hospitalId,
-          patientId: booking.patientId,
-          bedBookingId: booking.id,
-          doctorId: booking.doctorId,
-          billType: BillType.PROVISIONAL,
-          status: BillStatus.PROVISIONAL,
-          isLocked: false,
-          isOutpatientSale: false,
-          admissionNumberSnapshot: booking.bookingNumber,
-          admissionDate: booking.admissionDate,
-          dischargeDate: booking.actualDischargeDate,
-          bedLabelSnapshot: `${booking.bed.bedNumber} (${booking.bed.wardLabel})`,
-          doctorNameSnapshot: booking.doctor?.user.name ?? null,
-          notes: params.notes || null,
-          hospitalSnapshot: hospitalSnapshot as unknown as Prisma.InputJsonValue,
-          gstConfigSnapshot: gstConfig as unknown as Prisma.InputJsonValue,
-          createdById: params.actorUserId,
-        },
-        select: { id: true },
-      });
-
-      await autoSyncChargesIntoBill(tx, {
-        billId: created.id,
-        hospitalId: params.hospitalId,
-        patientId: booking.patientId,
-        bedBookingId: booking.id,
-        isOutpatientSale: false,
-        actorUserId: params.actorUserId,
-        gstConfig,
-        nursingRatePerDay: settings.nursingRatePerDay,
-        defaultConsultationFee: settings.defaultConsultationFee,
-        defaultLabRate: settings.defaultLabRate,
-        defaultMedicinePrice: settings.defaultMedicinePrice,
-      });
-
-      await recalculateAndPersistBillTotals(tx, created.id);
-
-      await tx.auditLog.create({
-        data: {
-          actorId: params.actorUserId,
-          actorRole: Role.RECEPTIONIST,
-          action: "BILL_CREATED_PROVISIONAL",
-          entityType: "Bill",
-          entityId: created.id,
-          metadata: {
-            hospitalId: params.hospitalId,
-            billNumber,
-            bedBookingId: booking.id,
+    const booking = await tx.bedBooking.findFirst({
+      where: { id: params.bedBookingId, hospitalId: params.hospitalId },
+      include: {
+        bed: true,
+        doctor: { include: { user: { select: { name: true } } } },
+        admissionRequest: {
+          include: {
+            doctor: { include: { user: { select: { name: true } } } },
           },
         },
-      });
-
-      return created.id;
+      },
+    });
+    if (!booking) throw new Error("ADMISSION_NOT_FOUND");
+    if (booking.status !== BedBookingStatus.DISCHARGED) {
+      throw new Error("PATIENT_NOT_DISCHARGED");
     }
 
-    // Outpatient / Retail medicine bill
-    const patient = await tx.user.findFirst({
-      where: { id: params.patientId!, role: Role.PATIENT, isActive: true },
-      select: { id: true },
+    const existing = await tx.bill.findFirst({
+      where: {
+        hospitalId: params.hospitalId,
+        bedBookingId: booking.id,
+        status: { in: [BillStatus.PROVISIONAL, BillStatus.FINAL] },
+      },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        status: true,
+        isLocked: true,
+        patientId: true,
+        bedBookingId: true,
+        isOutpatientSale: true,
+        gstConfigSnapshot: true,
+      },
     });
-    if (!patient) throw new Error("PATIENT_NOT_FOUND");
+    if (existing) {
+      if (!existing.isLocked && existing.status === BillStatus.PROVISIONAL) {
+        const existingGst: GstRatesConfig =
+          existing.gstConfigSnapshot &&
+          typeof existing.gstConfigSnapshot === "object"
+            ? {
+                ...DEFAULT_GST_RATES,
+                ...(existing.gstConfigSnapshot as Partial<GstRatesConfig>),
+              }
+            : gstConfig;
+        await autoSyncChargesIntoBill(tx, {
+          billId: existing.id,
+          hospitalId: params.hospitalId,
+          patientId: existing.patientId,
+          bedBookingId: existing.bedBookingId,
+          isOutpatientSale: existing.isOutpatientSale,
+          actorUserId: params.actorUserId,
+          gstConfig: existingGst,
+          nursingRatePerDay: settings.nursingRatePerDay,
+          defaultConsultationFee: settings.defaultConsultationFee,
+          defaultLabRate: settings.defaultLabRate,
+          defaultMedicinePrice: settings.defaultMedicinePrice,
+        });
+        await recalculateAndPersistBillTotals(tx, existing.id);
+      }
+      return existing.id;
+    }
 
     const billNumber = await generateNextBillNumber(
       tx,
       params.hospitalId,
       settings
     );
+    const resolvedDoctor =
+      booking.doctor ?? booking.admissionRequest?.doctor ?? null;
+
     const created = await tx.bill.create({
       data: {
         billNumber,
         hospitalId: params.hospitalId,
-        patientId: patient.id,
+        patientId: booking.patientId,
+        bedBookingId: booking.id,
+        doctorId: resolvedDoctor?.id ?? null,
         billType: BillType.PROVISIONAL,
         status: BillStatus.PROVISIONAL,
         isLocked: false,
-        isOutpatientSale: params.isOutpatientSale ?? true,
+        isOutpatientSale: false,
+        admissionNumberSnapshot: booking.bookingNumber,
+        admissionDate: booking.admissionDate,
+        dischargeDate: booking.actualDischargeDate,
+        bedLabelSnapshot: `${booking.bed.bedNumber} (${booking.bed.wardLabel})`,
+        doctorNameSnapshot: resolvedDoctor?.user.name ?? null,
         notes: params.notes || null,
         hospitalSnapshot: hospitalSnapshot as unknown as Prisma.InputJsonValue,
         gstConfigSnapshot: gstConfig as unknown as Prisma.InputJsonValue,
@@ -1791,9 +1627,9 @@ export async function createOrOpenHospitalBill(params: {
     await autoSyncChargesIntoBill(tx, {
       billId: created.id,
       hospitalId: params.hospitalId,
-      patientId: patient.id,
-      bedBookingId: null,
-      isOutpatientSale: params.isOutpatientSale ?? true,
+      patientId: booking.patientId,
+      bedBookingId: booking.id,
+      isOutpatientSale: false,
       actorUserId: params.actorUserId,
       gstConfig,
       nursingRatePerDay: settings.nursingRatePerDay,
@@ -1801,16 +1637,21 @@ export async function createOrOpenHospitalBill(params: {
       defaultLabRate: settings.defaultLabRate,
       defaultMedicinePrice: settings.defaultMedicinePrice,
     });
+
     await recalculateAndPersistBillTotals(tx, created.id);
 
     await tx.auditLog.create({
       data: {
         actorId: params.actorUserId,
         actorRole: Role.RECEPTIONIST,
-        action: "OUTPATIENT_BILL_CREATED",
+        action: "BILL_CREATED_PENDING",
         entityType: "Bill",
         entityId: created.id,
-        metadata: { hospitalId: params.hospitalId, billNumber, patientId: patient.id },
+        metadata: {
+          hospitalId: params.hospitalId,
+          billNumber,
+          bedBookingId: booking.id,
+        },
       },
     });
 
@@ -1883,7 +1724,7 @@ export async function syncBillAutoCharges(params: {
   return { bill: updated, addedCount };
 }
 
-export async function updateProvisionalBill(params: {
+export async function updatePendingBill(params: {
   billId: string;
   hospitalId: string;
   input: UpdateBillInput;
@@ -1984,7 +1825,7 @@ export async function addBillLineItem(params: {
       _max: { sortOrder: true },
     });
 
-    const createdItem = await tx.billItem.create({
+    await tx.billItem.create({
       data: {
         billId: bill.id,
         category: params.input.category as BillChargeCategory,
@@ -2000,30 +1841,7 @@ export async function addBillLineItem(params: {
         isOutpatientMedicine: isOutpatientMed,
         sortOrder: (maxSort._max.sortOrder ?? 100) + 1,
       },
-      select: { id: true },
     });
-
-    if (
-      params.input.category === "PHARMACY" &&
-      params.input.alreadyPaidAtPharmacy &&
-      amounts.totalAmount > 0
-    ) {
-      await tx.payment.create({
-        data: {
-          billId: bill.id,
-          hospitalId: params.hospitalId,
-          amount: amounts.totalAmount,
-          mode: (params.input.pharmacyPaymentMode ?? "CASH") as PaymentMode,
-          isAdvance: false,
-          isPharmacyPayment: true,
-          sourceRef: `manual:rxpay:${createdItem.id}`,
-          referenceNo: "PHARMACY-PAID",
-          notes: `Already paid at Pharmacy (${params.input.particulars}) — credited so not double-billed`,
-          receivedById: params.actorUserId,
-          paidAt: params.input.itemDate ? new Date(params.input.itemDate) : new Date(),
-        },
-      });
-    }
 
     await recalculateAndPersistBillTotals(tx, bill.id);
   });
@@ -2199,45 +2017,85 @@ export async function addBillPayment(params: {
   actorUserId: string;
   input: AddPaymentInput;
 }): Promise<BillDetailView> {
+  const settings = await getHospitalBillSettings(params.hospitalId);
+  const hospitalSnapshot = extractHospitalSnapshot(settings);
+  const gstConfig = extractGstConfig(settings);
+
   await prisma.$transaction(async (tx) => {
     const bill = await tx.bill.findFirst({
       where: { id: params.billId, hospitalId: params.hospitalId },
-      select: { id: true, billNumber: true, status: true },
-    });
-    if (!bill) throw new Error("BILL_NOT_FOUND");
-    if (bill.status === BillStatus.CANCELLED) {
-      throw new Error("BILL_CANCELLED");
-    }
-
-    await tx.payment.create({
-      data: {
-        billId: bill.id,
-        hospitalId: params.hospitalId,
-        amount: round2(params.input.amount),
-        mode: params.input.mode as PaymentMode,
-        isAdvance: params.input.isAdvance,
-        referenceNo: params.input.referenceNo || null,
-        notes: params.input.notes || null,
-        receivedById: params.actorUserId,
-        paidAt: params.input.paidAt ? new Date(params.input.paidAt) : new Date(),
+      select: {
+        id: true,
+        billNumber: true,
+        status: true,
+        isLocked: true,
+        balanceAmount: true,
+        dischargeDate: true,
+        bedBooking: { select: { actualDischargeDate: true } },
       },
     });
+    if (!bill) throw new Error("BILL_NOT_FOUND");
+    if (bill.isLocked || bill.status === BillStatus.FINAL) {
+      throw new Error("BILL_ALREADY_PAID");
+    }
 
-    await recalculateAndPersistBillTotals(tx, bill.id);
+    const currentBalance = round2(num(bill.balanceAmount));
+    const payAmt = round2(params.input.amount);
+    if (currentBalance > 0 && payAmt <= 0) {
+      throw new Error("INVALID_PAYMENT_AMOUNT");
+    }
+
+    if (payAmt > 0) {
+      await tx.payment.create({
+        data: {
+          billId: bill.id,
+          hospitalId: params.hospitalId,
+          amount: payAmt,
+          mode: params.input.mode as PaymentMode,
+          isAdvance: false,
+          referenceNo: params.input.referenceNo || null,
+          notes: params.input.notes || null,
+          receivedById: params.actorUserId,
+          paidAt: params.input.paidAt ? new Date(params.input.paidAt) : new Date(),
+        },
+      });
+    }
+
+    const totals = await recalculateAndPersistBillTotals(tx, bill.id);
+    const now = new Date();
+    const becamePaid = totals.balanceAmount <= 0;
+
+    if (becamePaid) {
+      await tx.bill.update({
+        where: { id: bill.id },
+        data: {
+          billType: BillType.FINAL,
+          status: BillStatus.FINAL,
+          isLocked: true,
+          dischargeDate:
+            bill.dischargeDate ?? bill.bedBooking?.actualDischargeDate ?? now,
+          finalizedAt: now,
+          finalizedById: params.actorUserId,
+          hospitalSnapshot: hospitalSnapshot as unknown as Prisma.InputJsonValue,
+          gstConfigSnapshot: gstConfig as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
 
     await tx.auditLog.create({
       data: {
         actorId: params.actorUserId,
         actorRole: Role.RECEPTIONIST,
-        action: "BILL_PAYMENT_RECORDED",
+        action: becamePaid ? "BILL_PAID" : "BILL_PAYMENT_RECEIVED",
         entityType: "Bill",
         entityId: bill.id,
         metadata: {
           hospitalId: params.hospitalId,
           billNumber: bill.billNumber,
-          amount: round2(params.input.amount),
+          amount: payAmt,
           mode: params.input.mode,
-          isAdvance: params.input.isAdvance,
+          remainingBalance: totals.balanceAmount,
+          markedPaid: becamePaid,
         },
       },
     });
@@ -2249,185 +2107,4 @@ export async function addBillPayment(params: {
   });
   if (!updated) throw new Error("BILL_NOT_FOUND");
   return updated;
-}
-
-/**
- * Finalizes the bill, snapshots hospital/GST settings permanently, locks all edits,
- * closes the linked bed booking as DISCHARGED, and releases the physical bed back to AVAILABLE.
- */
-export async function finalizeBillAndDischarge(params: {
-  billId: string;
-  hospitalId: string;
-  actorUserId: string;
-  dischargeDate?: string;
-  notes?: string;
-}): Promise<{ bill: BillDetailView; releasedBedNumber: string | null }> {
-  const settings = await getHospitalBillSettings(params.hospitalId);
-  const hospitalSnapshot = extractHospitalSnapshot(settings);
-  const gstConfig = extractGstConfig(settings);
-
-  const releasedBedNumber = await prisma.$transaction(async (tx) => {
-    const bill = await tx.bill.findFirst({
-      where: { id: params.billId, hospitalId: params.hospitalId },
-      include: {
-        bedBooking: {
-          include: { bed: true },
-        },
-        _count: { select: { items: true } },
-      },
-    });
-
-    if (!bill) throw new Error("BILL_NOT_FOUND");
-    if (bill.status === BillStatus.FINAL) throw new Error("BILL_ALREADY_FINAL");
-    if (bill.status === BillStatus.CANCELLED) throw new Error("BILL_CANCELLED");
-    if (bill._count.items === 0) throw new Error("EMPTY_BILL");
-
-    const dischargeAt = params.dischargeDate
-      ? new Date(params.dischargeDate)
-      : bill.bedBooking?.actualDischargeDate ?? new Date();
-
-    // Final sync right before locking so final stay days, doctor consultancy fee, and pharmacy orders are locked in
-    await autoSyncChargesIntoBill(tx, {
-      billId: bill.id,
-      hospitalId: params.hospitalId,
-      patientId: bill.patientId,
-      bedBookingId: bill.bedBookingId,
-      isOutpatientSale: bill.isOutpatientSale,
-      actorUserId: params.actorUserId,
-      gstConfig,
-      nursingRatePerDay: settings.nursingRatePerDay,
-      defaultConsultationFee: settings.defaultConsultationFee,
-      defaultLabRate: settings.defaultLabRate,
-      defaultMedicinePrice: settings.defaultMedicinePrice,
-    });
-
-    await recalculateAndPersistBillTotals(tx, bill.id);
-
-    await tx.bill.update({
-      where: { id: bill.id },
-      data: {
-        billType: BillType.FINAL,
-        status: BillStatus.FINAL,
-        isLocked: true,
-        dischargeDate: dischargeAt,
-        finalizedAt: new Date(),
-        finalizedById: params.actorUserId,
-        hospitalSnapshot: hospitalSnapshot as unknown as Prisma.InputJsonValue,
-        gstConfigSnapshot: gstConfig as unknown as Prisma.InputJsonValue,
-        ...(params.notes !== undefined
-          ? { notes: params.notes || bill.notes }
-          : {}),
-      },
-    });
-
-    let released: string | null = null;
-
-    if (
-      bill.bedBooking &&
-      (bill.bedBooking.status === BedBookingStatus.BOOKED ||
-        bill.bedBooking.status === BedBookingStatus.OCCUPIED)
-    ) {
-      await tx.bedBooking.update({
-        where: { id: bill.bedBooking.id },
-        data: {
-          status: BedBookingStatus.DISCHARGED,
-          actualDischargeDate: dischargeAt,
-        },
-      });
-
-      await tx.hospitalBed.update({
-        where: { id: bill.bedBooking.bedId },
-        data: { status: BedStatus.AVAILABLE },
-      });
-
-      await syncLegacyBedCategoryCounter(
-        tx,
-        params.hospitalId,
-        bill.bedBooking.bed.wardType
-      );
-
-      released = bill.bedBooking.bed.bedNumber;
-    }
-
-    await tx.auditLog.create({
-      data: {
-        actorId: params.actorUserId,
-        actorRole: Role.RECEPTIONIST,
-        action: "BILL_FINALIZED_AND_DISCHARGED",
-        entityType: "Bill",
-        entityId: bill.id,
-        metadata: {
-          hospitalId: params.hospitalId,
-          billNumber: bill.billNumber,
-          releasedBedNumber: released,
-          dischargeDate: dischargeAt.toISOString(),
-        },
-      },
-    });
-
-    return released;
-  });
-
-  const detail = await getHospitalBillDetail({
-    billId: params.billId,
-    hospitalId: params.hospitalId,
-  });
-  if (!detail) throw new Error("BILL_NOT_FOUND");
-  return { bill: detail, releasedBedNumber };
-}
-
-/**
- * Cancels a bill with a mandatory reason.
- * IMPORTANT: Never automatically re-assigns or alters an occupied bed or booking.
- */
-export async function cancelHospitalBill(params: {
-  billId: string;
-  hospitalId: string;
-  actorUserId: string;
-  reason: string;
-}): Promise<BillDetailView> {
-  await prisma.$transaction(async (tx) => {
-    const existing = await tx.bill.findFirst({
-      where: { id: params.billId, hospitalId: params.hospitalId },
-      select: { id: true, billNumber: true, status: true },
-    });
-    if (!existing) throw new Error("BILL_NOT_FOUND");
-    if (existing.status === BillStatus.CANCELLED) {
-      throw new Error("BILL_ALREADY_CANCELLED");
-    }
-
-    await tx.bill.update({
-      where: { id: existing.id },
-      data: {
-        status: BillStatus.CANCELLED,
-        isLocked: true,
-        cancelledAt: new Date(),
-        cancelledById: params.actorUserId,
-        cancelReason: params.reason.trim(),
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        actorId: params.actorUserId,
-        actorRole: Role.RECEPTIONIST,
-        action: "BILL_CANCELLED",
-        entityType: "Bill",
-        entityId: existing.id,
-        metadata: {
-          hospitalId: params.hospitalId,
-          billNumber: existing.billNumber,
-          previousStatus: existing.status,
-          reason: params.reason.trim(),
-        },
-      },
-    });
-  });
-
-  const detail = await getHospitalBillDetail({
-    billId: params.billId,
-    hospitalId: params.hospitalId,
-  });
-  if (!detail) throw new Error("BILL_NOT_FOUND");
-  return detail;
 }

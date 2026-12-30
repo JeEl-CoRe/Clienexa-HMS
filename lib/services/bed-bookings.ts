@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { getBedCategoryLabel } from "@/lib/beds";
 import { getHospitalDateKey } from "@/lib/billing/calculations";
 import { prisma } from "@/lib/db";
-import { ensureProvisionalBillForBookingTx } from "@/lib/services/billing";
+import { ensurePendingBillForDischargedBookingTx } from "@/lib/services/billing";
 import {
   dateOfBirthFromAge,
   isWalkInEmail,
@@ -20,7 +20,6 @@ import {
   BedBookingType,
   BedStatus,
   BedType,
-  BillStatus,
   Prisma,
   Role,
 } from "@/lib/generated/prisma/client";
@@ -583,13 +582,6 @@ export async function createRoutineBedBooking(params: {
 
       await syncLegacyBedCategoryCounter(tx, params.hospitalId, bed.wardType);
 
-      // Immediately create the patient's Provisional Bill with Day 1 Bed, Day 1 Nursing & Doctor Consultancy Fee
-      await ensureProvisionalBillForBookingTx(tx, {
-        hospitalId: params.hospitalId,
-        bedBookingId: created.id,
-        actorUserId: params.receptionistUserId,
-      });
-
       await tx.auditLog.create({
         data: {
           actorId: params.receptionistUserId,
@@ -723,13 +715,6 @@ export async function createEmergencyBedBooking(params: {
 
       await syncLegacyBedCategoryCounter(tx, params.hospitalId, bed.wardType);
 
-      // Immediately create the patient's Provisional Bill with Day 1 Bed, Day 1 Nursing & Doctor Consultancy Fee
-      await ensureProvisionalBillForBookingTx(tx, {
-        hospitalId: params.hospitalId,
-        bedBookingId: created.id,
-        actorUserId: params.doctorUserId,
-      });
-
       await tx.auditLog.create({
         data: {
           actorId: params.doctorUserId,
@@ -861,26 +846,6 @@ export async function transferBedBooking(params: {
         );
       }
 
-      // Carry over any open Provisional Bill from the old booking to the transferred booking
-      await tx.bill.updateMany({
-        where: {
-          hospitalId: params.hospitalId,
-          bedBookingId: existing.id,
-          status: BillStatus.PROVISIONAL,
-          isLocked: false,
-        },
-        data: {
-          bedBookingId: newBooking.id,
-          admissionNumberSnapshot: newBooking.bookingNumber,
-          bedLabelSnapshot: `${targetBed.bedNumber} (${targetBed.wardLabel})`,
-        },
-      });
-      await ensureProvisionalBillForBookingTx(tx, {
-        hospitalId: params.hospitalId,
-        bedBookingId: newBooking.id,
-        actorUserId: params.actorUserId,
-      });
-
       await tx.auditLog.create({
         data: {
           actorId: params.actorUserId,
@@ -956,9 +921,9 @@ export async function dischargeBedBooking(params: {
       existing.bed.wardType
     );
 
-    // Ensure the patient's Provisional Bill exists and is updated with final stay days,
-    // Doctor Consultancy Fee, discharge timestamp, and all dispatched Pharmacy orders
-    await ensureProvisionalBillForBookingTx(tx, {
+    // Patient discharged: create their Pending Bill immediately with full stay days,
+    // Doctor Consultancy Fee (Day 1 paid, Day 2+ due), Nursing, and all Pharmacy dispatches
+    await ensurePendingBillForDischargedBookingTx(tx, {
       hospitalId: params.hospitalId,
       bedBookingId: existing.id,
       actorUserId: params.actorUserId,

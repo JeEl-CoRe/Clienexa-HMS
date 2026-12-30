@@ -42,22 +42,13 @@ export const updateBillSettingsSchema = z.object({
   cosmeticGstRate: z.coerce.number().min(0).max(100),
 });
 
-export const createBillSchema = z
-  .object({
-    bedBookingId: z.string().trim().optional().or(z.literal("")),
-    patientId: z.string().trim().optional().or(z.literal("")),
-    isOutpatientSale: z.boolean().optional().default(false),
-    notes: z.string().trim().max(600).optional().or(z.literal("")),
-  })
-  .superRefine((data, ctx) => {
-    if (!data.bedBookingId && !data.patientId) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["bedBookingId"],
-        message: "Select an admitted patient or an outpatient.",
-      });
-    }
-  });
+export const createBillSchema = z.object({
+  bedBookingId: z
+    .string()
+    .trim()
+    .min(1, "Select a discharged patient from Pending Bills."),
+  notes: z.string().trim().max(600).optional().or(z.literal("")),
+});
 
 export const updateBillSchema = z.object({
   discountType: z.enum(DISCOUNT_TYPES).optional(),
@@ -78,8 +69,6 @@ export const addBillItemSchema = z.object({
   qty: z.coerce.number().gt(0, "Quantity must be greater than 0").max(10000),
   gstRate: z.coerce.number().min(0).max(100).optional(),
   isOutpatientMedicine: z.boolean().optional().default(false),
-  alreadyPaidAtPharmacy: z.boolean().optional().default(false),
-  pharmacyPaymentMode: z.enum(PAYMENT_MODES).optional().default("CASH"),
 });
 
 export const updateBillItemSchema = z.object({
@@ -98,7 +87,10 @@ export const updateBillItemSchema = z.object({
 });
 
 export const addPaymentSchema = z.object({
-  amount: z.coerce.number().gt(0, "Payment amount must be greater than 0").max(100000000),
+  amount: z.coerce
+    .number()
+    .min(0, "Payment amount cannot be negative")
+    .max(100000000),
   mode: z.enum(PAYMENT_MODES),
   isAdvance: z.boolean().optional().default(false),
   referenceNo: z.string().trim().max(100).optional().or(z.literal("")),
@@ -110,28 +102,9 @@ export const addPaymentSchema = z.object({
     .refine((v) => !v || !Number.isNaN(Date.parse(v)), "Invalid payment date"),
 });
 
-export const finalizeBillSchema = z.object({
-  dischargeDate: z
-    .string()
-    .trim()
-    .optional()
-    .refine((v) => !v || !Number.isNaN(Date.parse(v)), "Invalid discharge date/time"),
-  notes: z.string().trim().max(800).optional().or(z.literal("")),
-});
-
-export const cancelBillSchema = z.object({
-  reason: z
-    .string()
-    .trim()
-    .min(3, "Provide a cancellation reason (at least 3 characters)")
-    .max(400, "Reason must be at most 400 characters"),
-});
-
 export type UpdateBillSettingsInput = z.infer<typeof updateBillSettingsSchema>;
 export type CreateBillInput = z.infer<typeof createBillSchema>;
 export type UpdateBillInput = z.infer<typeof updateBillSchema>;
 export type AddBillItemInput = z.infer<typeof addBillItemSchema>;
 export type UpdateBillItemInput = z.infer<typeof updateBillItemSchema>;
 export type AddPaymentInput = z.infer<typeof addPaymentSchema>;
-export type FinalizeBillInput = z.infer<typeof finalizeBillSchema>;
-export type CancelBillInput = z.infer<typeof cancelBillSchema>;

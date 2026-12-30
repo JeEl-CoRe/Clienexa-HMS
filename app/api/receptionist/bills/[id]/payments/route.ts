@@ -54,10 +54,16 @@ export async function POST(
       if (error.message === "BILL_NOT_FOUND") {
         return NextResponse.json({ error: "Bill not found." }, { status: 404 });
       }
-      if (error.message === "BILL_CANCELLED") {
+      if (error.message === "BILL_ALREADY_PAID") {
         return NextResponse.json(
-          { error: "Cannot record payment on a cancelled bill." },
+          { error: "This bill is already marked Paid." },
           { status: 409 }
+        );
+      }
+      if (error.message === "INVALID_PAYMENT_AMOUNT") {
+        return NextResponse.json(
+          { error: "Payment amount must be greater than ₹0." },
+          { status: 400 }
         );
       }
     }
