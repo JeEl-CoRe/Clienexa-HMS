@@ -1,7 +1,11 @@
 import { prisma } from "@/lib/db";
 import { compareAcceptedQueueOrder } from "@/lib/queue-order";
 import { computeAgeFromDob } from "@/lib/services/patient-identity";
-import { toNumericWeight, type AppointmentVitalsInfo } from "@/lib/vitals";
+import {
+  hasAnyVitals,
+  toNumericWeight,
+  type AppointmentVitalsInfo,
+} from "@/lib/vitals";
 import {
   AdmissionRequestStatus,
   AppointmentStatus,
@@ -220,8 +224,12 @@ export async function listDoctorAppointments(params: {
           : null,
         recordedForThisVisit:
           row.patient.patientProfile?.vitalsAppointmentId === row.id &&
-          Boolean(row.patient.patientProfile?.vitalBp) &&
-          row.patient.patientProfile?.vitalWeightKg !== null,
+          hasAnyVitals({
+            bp: row.patient.patientProfile?.vitalBp ?? null,
+            pulse: row.patient.patientProfile?.vitalPulse ?? null,
+            weightKg: toNumericWeight(row.patient.patientProfile?.vitalWeightKg),
+            sugar: row.patient.patientProfile?.vitalSugar ?? null,
+          }),
       },
     })),
     summary: {

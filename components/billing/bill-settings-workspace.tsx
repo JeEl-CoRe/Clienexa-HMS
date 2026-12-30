@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Loader2,
   Save,
@@ -339,6 +341,13 @@ export function BillSettingsWorkspace({
             rates, and GST rates with live A4 preview.
           </p>
         </div>
+        <Link
+          href="/receptionist/billing"
+          className="glass-btn-secondary h-9 px-4 text-xs"
+        >
+          <ArrowLeft className="size-3.5" />
+          Back to Billing
+        </Link>
       </div>
 
       {error && (

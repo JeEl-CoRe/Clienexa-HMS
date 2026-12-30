@@ -72,6 +72,13 @@ export function PortalShell({
   const rootHref = `/${user.role.toLowerCase()}`;
 
   function isRouteActive(href: string): boolean {
+    if (
+      href === "/receptionist/billing" &&
+      (pathname === "/receptionist/bill-settings" ||
+        pathname.startsWith("/receptionist/bill-settings/"))
+    ) {
+      return true;
+    }
     const isRoot = href === rootHref;
     return isRoot
       ? pathname === href
