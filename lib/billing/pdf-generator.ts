@@ -406,7 +406,7 @@ export async function generateBillPdfBytes(bill: BillDetailView): Promise<Uint8A
     for (const p of bill.payments) {
       page.drawText(
         safeText(
-          `${fmtDate(p.paidAt)} | ${p.mode}${p.isAdvance ? " (Adv)" : ""}${p.isPharmacyPayment ? " (Paid at Pharmacy)" : ""} | ${formatInrAscii(p.amount)}${p.referenceNo ? ` | Ref: ${p.referenceNo}` : ""}`
+          `${fmtDate(p.paidAt)} | ${p.mode}${p.isAdvance ? " (Adv)" : ""}${p.isPharmacyPayment ? " (Paid at Pharmacy)" : ""}${p.sourceRef?.startsWith("auto:docpay:") ? " (1st Consultancy Paid)" : ""} | ${formatInrAscii(p.amount)}${p.referenceNo ? ` | Ref: ${p.referenceNo}` : ""}`
         ),
         { x: MARGIN, y: leftY, size: 7.5, font, color: GRAY }
       );

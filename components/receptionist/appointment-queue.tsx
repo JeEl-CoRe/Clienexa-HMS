@@ -174,6 +174,7 @@ export function AppointmentQueue({
   const [vitalPulse, setVitalPulse] = React.useState("");
   const [vitalWeight, setVitalWeight] = React.useState("");
   const [vitalSugar, setVitalSugar] = React.useState("");
+  const [vitalReason, setVitalReason] = React.useState("");
   const [vitalsSubmitting, setVitalsSubmitting] = React.useState(false);
   const [vitalsError, setVitalsError] = React.useState<string | null>(null);
 
@@ -208,6 +209,7 @@ export function AppointmentQueue({
         setVitalWeight("");
         setVitalSugar("");
       }
+      setVitalReason(appointment.isWalkIn ? (appointment.reason ?? "") : "");
       setVitalsModal({ appointment, mode, noteToSave });
     },
     []
@@ -219,7 +221,6 @@ export function AppointmentQueue({
   const [walkInPhone, setWalkInPhone] = React.useState("");
   const [walkInAge, setWalkInAge] = React.useState("");
   const [walkInGender, setWalkInGender] = React.useState("");
-  const [walkInReason, setWalkInReason] = React.useState("");
   const [walkInDoctorId, setWalkInDoctorId] = React.useState("");
   const [walkInTimestamp, setWalkInTimestamp] = React.useState<Date | null>(
     null
@@ -241,7 +242,6 @@ export function AppointmentQueue({
     setWalkInPhone("");
     setWalkInAge("");
     setWalkInGender("");
-    setWalkInReason("");
     setWalkInDoctorId("");
     setWalkInTimestamp(new Date());
     setWalkInOpen(true);
@@ -311,6 +311,11 @@ export function AppointmentQueue({
           setVitalPulse("");
           setVitalWeight("");
           setVitalSugar("");
+          setVitalReason(
+            forwardedMissingVitals!.isWalkIn
+              ? (forwardedMissingVitals!.reason ?? "")
+              : ""
+          );
           return {
             appointment: forwardedMissingVitals!,
             mode: "queue_forward",
@@ -406,7 +411,6 @@ export function AppointmentQueue({
           patientPhone: walkInPhone,
           patientAge: Number(walkInAge),
           patientGender: walkInGender,
-          reason: walkInReason,
           doctorId: walkInDoctorId,
         }),
       });
@@ -431,7 +435,7 @@ export function AppointmentQueue({
         ? ` · Queue #${data.queueNumber}`
         : "";
       setFeedback(
-        `Walk-in appointment ${created.appointmentNumber} added for ${created.patient.name}${docPart}${queuePart} — please enter BP & Weight vital signs below.`
+        `Walk-in appointment ${created.appointmentNumber} added for ${created.patient.name}${docPart}${queuePart} — enter Vital Signs & Visiting Reason below.`
       );
       // Immediately pop up Vital Signs warning for the newly forwarded walk-in patient
       promptedForwardApptIdsRef.current.add(created.id);
@@ -455,6 +459,8 @@ export function AppointmentQueue({
     const trimmedWeight = vitalWeight.trim();
     const trimmedPulse = vitalPulse.trim();
     const trimmedSugar = vitalSugar.trim();
+    const trimmedReason = vitalReason.trim();
+    const isWalkInTarget = vitalsModal.appointment.isWalkIn;
 
     if (!trimmedBp) {
       setVitalsError(
@@ -468,6 +474,12 @@ export function AppointmentQueue({
       );
       return;
     }
+    if (isWalkInTarget && trimmedReason.length < 2) {
+      setVitalsError(
+        "Visiting Reason / Complaints is mandatory for walk-in patients."
+      );
+      return;
+    }
 
     setVitalsError(null);
     setError(null);
@@ -478,7 +490,7 @@ export function AppointmentQueue({
     const isAcceptForward = vitalsModal.mode === "accept_and_forward";
 
     try {
-      // Step 1: Save/Replace Vital Signs on the patient's single PatientProfile row
+      // Step 1: Save/Replace Vital Signs (and Visiting Reason for walk-in patients)
       const vitalsRes = await fetch(
         `/api/receptionist/appointments/${targetAppt.id}/vitals`,
         {
@@ -489,6 +501,7 @@ export function AppointmentQueue({
             weightKg: trimmedWeight,
             pulse: trimmedPulse === "" ? null : trimmedPulse,
             sugar: trimmedSugar === "" ? null : trimmedSugar,
+            ...(isWalkInTarget ? { reason: trimmedReason } : {}),
           }),
         }
       );
@@ -505,11 +518,15 @@ export function AppointmentQueue({
         return;
       }
 
-      // Update local state immediately for the patient's vitals
+      // Update local state immediately for the patient's vitals (and reason for walk-ins)
       setAppointments((prev) =>
         prev.map((a) => {
           if (a.id === targetAppt.id) {
-            return { ...a, vitals: vitalsData.vitals };
+            return {
+              ...a,
+              vitals: vitalsData.vitals,
+              ...(isWalkInTarget ? { reason: vitalsData.reason } : {}),
+            };
           }
           if (a.patient.id === targetAppt.patient.id) {
             return {
@@ -1454,7 +1471,10 @@ export function AppointmentQueue({
                       COMPLAINTS / REASON FOR VISIT:
                     </span>
                     <span className="text-sm font-bold text-[#1E293B]">
-                      {appt.reason || "Not specified"}
+                      {appt.reason ||
+                        (appt.isWalkIn
+                          ? "Pending — enter with Vital Signs"
+                          : "Not specified")}
                     </span>
                   </div>
                 </article>
@@ -1576,21 +1596,6 @@ export function AppointmentQueue({
 
             <label className="flex flex-col gap-1.5">
               <span className="text-xs font-bold text-[#0F172A]">
-                Reason for Appointment
-              </span>
-              <textarea
-                id="walkin-reason"
-                required
-                rows={2}
-                placeholder="e.g. High fever, chest discomfort, or follow-up consultation..."
-                value={walkInReason}
-                onChange={(e) => setWalkInReason(e.target.value)}
-                className="glass-input px-3.5 py-2.5 text-sm"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-bold text-[#0F172A]">
                 Doctor Preference{" "}
                 <span className="font-normal text-[#475569]">(Optional)</span>
               </span>
@@ -1610,6 +1615,11 @@ export function AppointmentQueue({
                 ))}
               </select>
             </label>
+
+            <p className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-[11px] font-medium text-[#475569]">
+              Vital signs and visiting reason will be requested together in the
+              next step.
+            </p>
 
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -1659,10 +1669,15 @@ export function AppointmentQueue({
                   <span className="flex size-8 items-center justify-center rounded-full bg-amber-100 text-amber-700">
                     <Activity className="size-4" />
                   </span>
-                  {vitalsModal.mode === "manual" &&
-                  vitalsModal.appointment.vitals.recordedForThisVisit
-                    ? "Update Patient Vital Signs"
-                    : "Record Patient Vital Signs"}
+                  {vitalsModal.appointment.isWalkIn
+                    ? vitalsModal.mode === "manual" &&
+                      vitalsModal.appointment.vitals.recordedForThisVisit
+                      ? "Update Vital Signs & Visiting Reason"
+                      : "Record Vital Signs & Visiting Reason"
+                    : vitalsModal.mode === "manual" &&
+                        vitalsModal.appointment.vitals.recordedForThisVisit
+                      ? "Update Patient Vital Signs"
+                      : "Record Patient Vital Signs"}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-[#475569]">
                   Patient:{" "}
@@ -1688,15 +1703,31 @@ export function AppointmentQueue({
                     {vitalsModal.mode === "accept_and_forward"
                       ? "Warning: Add Vital Signs Before Forwarding to Doctor"
                       : vitalsModal.mode === "queue_forward"
-                        ? "Warning: Patient Forwarded to #1 Call Now — Record Vital Signs"
+                        ? vitalsModal.appointment.isWalkIn
+                          ? "Warning: Walk-In Patient #1 — Record Vital Signs & Visiting Reason"
+                          : "Warning: Patient Forwarded to #1 Call Now — Record Vital Signs"
                         : vitalsModal.mode === "walkin_forward"
-                          ? "Warning: Walk-In Forwarded to Queue — Add Vital Signs Now"
-                          : "Vital Signs Sync Live to Doctor & Final Medical Report"}
+                          ? "Warning: Walk-In Added to Queue — Add Vital Signs & Visiting Reason Now"
+                          : vitalsModal.appointment.isWalkIn
+                            ? "Vital Signs & Visiting Reason Sync Live to Doctor & Final Medical Report"
+                            : "Vital Signs Sync Live to Doctor & Final Medical Report"}
                   </p>
                   <p className="text-amber-900/90">
-                    <strong>BP</strong> and <strong>Weight</strong> are
-                    mandatory. <strong>Pulse</strong> and <strong>Sugar</strong>{" "}
-                    are optional — leave blank if not measured.
+                    {vitalsModal.appointment.isWalkIn ? (
+                      <>
+                        <strong>BP</strong>, <strong>Weight</strong>, and{" "}
+                        <strong>Visiting Reason</strong> are mandatory for
+                        walk-in patients. <strong>Pulse</strong> and{" "}
+                        <strong>Sugar</strong> are optional.
+                      </>
+                    ) : (
+                      <>
+                        <strong>BP</strong> and <strong>Weight</strong> are
+                        mandatory. <strong>Pulse</strong> and{" "}
+                        <strong>Sugar</strong> are optional — leave blank if not
+                        measured.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -1831,6 +1862,25 @@ export function AppointmentQueue({
                     />
                   </label>
                 </div>
+
+                {/* Walk-In Only: Visiting Reason asked together with Vital Signs (Online patients unchanged) */}
+                {vitalsModal.appointment.isWalkIn && (
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-bold text-[#0F172A]">
+                      Visiting Reason / Complaints{" "}
+                      <span className="text-[#E11D48]">*</span>
+                    </span>
+                    <textarea
+                      id="vitals-walkin-reason"
+                      required
+                      rows={2}
+                      placeholder="e.g. High fever, chest discomfort, or follow-up consultation..."
+                      value={vitalReason}
+                      onChange={(e) => setVitalReason(e.target.value)}
+                      className="glass-input px-3.5 py-2.5 text-sm"
+                    />
+                  </label>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button

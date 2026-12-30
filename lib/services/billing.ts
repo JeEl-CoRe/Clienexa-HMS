@@ -652,8 +652,10 @@ async function autoSyncChargesIntoBill(
         }
       }
 
-      // 3. Doctor consultancy fee (sourceRef: auto:doc:<bookingId>)
-      //    Always added for admitted/discharged patients (uses doctor fee > 0, else hospital default, else Rs. 500).
+      // 3. Doctor consultancy fee:
+      //    - First time (Day 1, `auto:doc:<bookingId>`): added to bill AND automatically credited to Paid
+      //      (`auto:docpay:<bookingId>`) as Payment Complete.
+      //    - After Day 1 (Day 2+, `auto:docdaily:<bookingId>`): added per day (`stayDays - 1`) in Balance Due!
       const docFee =
         resolvedDoctor?.consultationFee && resolvedDoctor.consultationFee > 0
           ? resolvedDoctor.consultationFee
@@ -667,6 +669,8 @@ async function autoSyncChargesIntoBill(
             billId_sourceRef: { billId: params.billId, sourceRef: docRef },
           },
         });
+        let day1DocTotal = 0;
+
         if (!existingDoc) {
           const docGst = resolveDefaultGstRate({
             category: "DOCTOR_FEE",
@@ -681,8 +685,8 @@ async function autoSyncChargesIntoBill(
               code: "DOC-01",
               itemDate: booking.admissionDate,
               particulars: resolvedDoctor
-                ? `Doctor Consultancy Fee — ${resolvedDoctor.user.name} (${resolvedDoctor.specialization})`
-                : "Doctor Consultancy Fee",
+                ? `Doctor Consultancy Fee (Day 1 — 1st Visit) — ${resolvedDoctor.user.name} (${resolvedDoctor.specialization})`
+                : "Doctor Consultancy Fee (Day 1 — 1st Visit)",
               rate: docFee,
               qty: 1,
               ...docAmounts,
@@ -691,6 +695,121 @@ async function autoSyncChargesIntoBill(
               sortOrder: 30,
             },
           });
+          day1DocTotal = docAmounts.totalAmount;
+          addedOrUpdated += 1;
+        } else {
+          day1DocTotal = num(existingDoc.totalAmount);
+        }
+
+        // Auto-credit Day 1 (first-time) Doctor Consultancy Fee to Payment Complete
+        if (day1DocTotal > 0) {
+          const docPayRef = `auto:docpay:${booking.id}`;
+          const existingDocPay = await tx.payment.findUnique({
+            where: {
+              billId_sourceRef: {
+                billId: params.billId,
+                sourceRef: docPayRef,
+              },
+            },
+          });
+          const docPayNote = resolvedDoctor
+            ? `First-time Doctor Consultancy Fee (Day 1) — ${resolvedDoctor.user.name} (Payment Complete)`
+            : "First-time Doctor Consultancy Fee (Day 1 — Payment Complete)";
+
+          if (!existingDocPay) {
+            await tx.payment.create({
+              data: {
+                billId: params.billId,
+                hospitalId: params.hospitalId,
+                amount: day1DocTotal,
+                mode: PaymentMode.CASH,
+                isAdvance: false,
+                isPharmacyPayment: false,
+                sourceRef: docPayRef,
+                referenceNo: "DOC-FEE-DAY1",
+                notes: docPayNote,
+                receivedById: params.actorUserId,
+                paidAt: booking.admissionDate,
+              },
+            });
+            addedOrUpdated += 1;
+          } else if (num(existingDocPay.amount) !== day1DocTotal) {
+            await tx.payment.update({
+              where: { id: existingDocPay.id },
+              data: { amount: day1DocTotal, notes: docPayNote },
+            });
+            addedOrUpdated += 1;
+          }
+        }
+
+        // Day 2+ daily doctor consultancy fees — charged per day in Balance Due (NOT auto-paid)
+        const dailyDocDays = Math.max(0, stayDays - 1);
+        const dailyDocRef = `auto:docdaily:${booking.id}`;
+        const existingDailyDoc = await tx.billItem.findUnique({
+          where: {
+            billId_sourceRef: {
+              billId: params.billId,
+              sourceRef: dailyDocRef,
+            },
+          },
+        });
+
+        if (dailyDocDays > 0) {
+          const dayRangeLabel =
+            dailyDocDays === 1
+              ? "Day 2 · 1 day"
+              : `Days 2–${stayDays} · ${dailyDocDays} days`;
+          const dailyParticulars = resolvedDoctor
+            ? `Doctor Daily Consultancy Fee (${dayRangeLabel}) — ${resolvedDoctor.user.name} (${resolvedDoctor.specialization})`
+            : `Doctor Daily Consultancy Fee (${dayRangeLabel})`;
+
+          if (!existingDailyDoc) {
+            const docGst = resolveDefaultGstRate({
+              category: "DOCTOR_FEE",
+              rate: docFee,
+              config: params.gstConfig,
+            });
+            const dailyAmounts = computeLineAmounts(
+              docFee,
+              dailyDocDays,
+              docGst
+            );
+            await tx.billItem.create({
+              data: {
+                billId: params.billId,
+                category: BillChargeCategory.DOCTOR_FEE,
+                code: "DOC-02",
+                itemDate: booking.admissionDate,
+                particulars: dailyParticulars,
+                rate: docFee,
+                qty: dailyDocDays,
+                ...dailyAmounts,
+                isAutoGenerated: true,
+                sourceRef: dailyDocRef,
+                sortOrder: 31,
+              },
+            });
+            addedOrUpdated += 1;
+          } else if (num(existingDailyDoc.qty) !== dailyDocDays) {
+            const dailyRate = num(existingDailyDoc.rate);
+            const dailyGst = num(existingDailyDoc.gstRate);
+            const dailyAmounts = computeLineAmounts(
+              dailyRate,
+              dailyDocDays,
+              dailyGst
+            );
+            await tx.billItem.update({
+              where: { id: existingDailyDoc.id },
+              data: {
+                qty: dailyDocDays,
+                particulars: dailyParticulars,
+                ...dailyAmounts,
+              },
+            });
+            addedOrUpdated += 1;
+          }
+        } else if (existingDailyDoc) {
+          await tx.billItem.delete({ where: { id: existingDailyDoc.id } });
           addedOrUpdated += 1;
         }
       }
@@ -1992,6 +2111,29 @@ export async function updateBillLineItem(params: {
       }
     }
 
+    // Keep Day 1 auto-paid consultancy payment in sync if Day 1 fee row is edited
+    if (existing.sourceRef?.startsWith("auto:doc:")) {
+      const bookingIdPart = existing.sourceRef.slice("auto:doc:".length);
+      const linkedDocPay = await tx.payment.findUnique({
+        where: {
+          billId_sourceRef: {
+            billId: bill.id,
+            sourceRef: `auto:docpay:${bookingIdPart}`,
+          },
+        },
+      });
+      if (linkedDocPay) {
+        if (amounts.totalAmount > 0) {
+          await tx.payment.update({
+            where: { id: linkedDocPay.id },
+            data: { amount: amounts.totalAmount },
+          });
+        } else {
+          await tx.payment.delete({ where: { id: linkedDocPay.id } });
+        }
+      }
+    }
+
     await recalculateAndPersistBillTotals(tx, bill.id);
   });
 
@@ -2020,17 +2162,23 @@ export async function deleteBillLineItem(params: {
 
     const existing = await tx.billItem.findFirst({
       where: { id: params.itemId, billId: bill.id },
-      select: { id: true, category: true },
+      select: { id: true, category: true, sourceRef: true },
     });
     if (!existing) throw new Error("ITEM_NOT_FOUND");
     if (existing.category === BillChargeCategory.PHARMACY) {
       throw new Error("PHARMACY_AUTO_ONLY");
     }
 
+    const linkedPaymentRefs = [`manual:rxpay:${existing.id}`];
+    if (existing.sourceRef?.startsWith("auto:doc:")) {
+      linkedPaymentRefs.push(
+        `auto:docpay:${existing.sourceRef.slice("auto:doc:".length)}`
+      );
+    }
     await tx.payment.deleteMany({
       where: {
         billId: bill.id,
-        sourceRef: `manual:rxpay:${existing.id}`,
+        sourceRef: { in: linkedPaymentRefs },
       },
     });
     await tx.billItem.delete({ where: { id: existing.id } });

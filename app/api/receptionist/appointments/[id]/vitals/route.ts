@@ -74,6 +74,15 @@ export async function PUT(
           { status: 400 }
         );
       }
+      if (error.message === "WALKIN_REASON_REQUIRED") {
+        return NextResponse.json(
+          {
+            error:
+              "Visiting reason is required (at least 2 characters) for walk-in patients.",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     console.error("Save patient vitals error:", error);

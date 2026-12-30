@@ -1032,6 +1032,20 @@ export function BillingWorkspace({
                                   Paid at Pharmacy (View Only)
                                 </span>
                               )}
+                              {item.category === "DOCTOR_FEE" &&
+                                item.sourceRef?.startsWith("auto:doc:") && (
+                                  <span className="rounded-full border border-[#00685F]/30 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
+                                    Paid (1st Visit)
+                                  </span>
+                                )}
+                              {item.category === "DOCTOR_FEE" &&
+                                item.sourceRef?.startsWith(
+                                  "auto:docdaily:"
+                                ) && (
+                                  <span className="rounded-full border border-amber-400/60 bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                                    Due (Per Day)
+                                  </span>
+                                )}
                             </div>
                           </td>
                           <td className="py-2 pr-2 text-right font-mono">
@@ -1229,6 +1243,11 @@ export function BillingWorkspace({
                             {p.isPharmacyPayment && (
                               <span className="rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
                                 Paid at Pharmacy
+                              </span>
+                            )}
+                            {p.sourceRef?.startsWith("auto:docpay:") && (
+                              <span className="rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
+                                1st Consultancy Paid
                               </span>
                             )}
                             <span>

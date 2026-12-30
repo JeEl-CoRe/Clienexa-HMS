@@ -86,7 +86,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       {
         error:
           parsed.error.issues[0]?.message ??
-          "Please fill in patient name, phone number, and reason.",
+          "Please fill in patient name, phone number, age, and gender.",
       },
       { status: 400 }
     );

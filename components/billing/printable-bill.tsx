@@ -344,8 +344,11 @@ export function PrintableBill({
                   <p key={p.id} className="font-mono text-[11px] text-neutral-800">
                     {fmtDate(p.paidAt)} · {p.mode}
                     {p.isAdvance ? " (Advance)" : ""}
-                    {p.isPharmacyPayment ? " (Paid at Pharmacy)" : ""} ·{" "}
-                    {formatInr(p.amount)}
+                    {p.isPharmacyPayment ? " (Paid at Pharmacy)" : ""}
+                    {p.sourceRef?.startsWith("auto:docpay:")
+                      ? " (1st Consultancy Paid)"
+                      : ""}{" "}
+                    · {formatInr(p.amount)}
                     {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
                   </p>
                 ))}

@@ -36,8 +36,9 @@ export const createManualAppointmentSchema = z.object({
   reason: z
     .string()
     .trim()
-    .min(2, "Reason for appointment is required")
-    .max(300, "Reason must be at most 300 characters"),
+    .max(300, "Reason must be at most 300 characters")
+    .optional()
+    .or(z.literal("")),
   doctorId: z.string().trim().optional().or(z.literal("")),
 });
 
@@ -102,6 +103,11 @@ export const savePatientVitalsSchema = z.object({
       .max(900, "Blood Sugar must be between 20 and 900 mg/dL")
       .nullable()
   ),
+  reason: z
+    .string()
+    .trim()
+    .max(300, "Visiting reason must be at most 300 characters")
+    .optional(),
 });
 
 export type UpdateAppointmentStatusInput = z.infer<
