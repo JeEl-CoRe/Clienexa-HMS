@@ -38,7 +38,9 @@ function isPrismaClientCurrent(
     "billSetting" in client &&
     "bill" in client &&
     "billItem" in client &&
-    "payment" in client
+    "payment" in client &&
+    "subscription" in client &&
+    "subscriptionAddon" in client
   );
 }
 

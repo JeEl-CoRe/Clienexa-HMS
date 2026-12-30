@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
 import { createRoutineBedBooking } from "@/lib/services/bed-bookings";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { createRoutineBedBookingSchema } from "@/lib/validators/bed-booking";
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -35,6 +36,19 @@ export async function POST(request: Request): Promise<NextResponse> {
       { error: parsed.error.issues[0]?.message ?? "Invalid bed booking input" },
       { status: 400 }
     );
+  }
+
+  if (parsed.data.wardType === "ICU") {
+    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
+    if (!hasIcu) {
+      return NextResponse.json(
+        {
+          error:
+            "ICU Module is locked on your current plan. Purchase the ICU Module from My Subscription to book ICU beds.",
+        },
+        { status: 403 }
+      );
+    }
   }
 
   try {

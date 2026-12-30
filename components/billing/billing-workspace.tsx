@@ -46,6 +46,7 @@ interface BillingWorkspaceProps {
   initialPending: PendingBillPatientOption[];
   initialPaidBills: BillSummaryRow[];
   initialSettings: BillSettingsView;
+  hasIcu?: boolean;
 }
 
 const MANUAL_BILL_CATEGORIES = BILL_CATEGORY_ORDER.filter(
@@ -58,7 +59,9 @@ export function BillingWorkspace({
   initialPending,
   initialPaidBills,
   initialSettings,
+  hasIcu = true,
 }: BillingWorkspaceProps): React.JSX.Element {
+  void hasIcu;
   const router = useRouter();
   const [pendingPatients, setPendingPatients] =
     React.useState<PendingBillPatientOption[]>(initialPending);

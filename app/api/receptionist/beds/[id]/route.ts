@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
+import { prisma } from "@/lib/db";
 import { updateHospitalBedById } from "@/lib/services/receptionist-beds";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { updateBedPriceSchema } from "@/lib/validators/bed";
 
 export async function PATCH(
@@ -44,6 +46,23 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
+
+  const targetBed = await prisma.bed.findFirst({
+    where: { id, hospitalId: guard.user.hospitalId },
+    select: { type: true },
+  });
+  if (targetBed?.type === "ICU") {
+    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
+    if (!hasIcu) {
+      return NextResponse.json(
+        {
+          error:
+            "ICU Module is locked on your current plan. Purchase the ICU Module from My Subscription to manage ICU beds.",
+        },
+        { status: 403 }
+      );
+    }
+  }
 
   try {
     const category = await updateHospitalBedById({

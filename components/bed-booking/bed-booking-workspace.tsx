@@ -35,6 +35,7 @@ interface BedBookingWorkspaceProps {
   mode: "RECEPTIONIST" | "DOCTOR";
   hospitalName: string;
   initialData: BedBookingDashboardPayload;
+  hasIcu?: boolean;
 }
 
 const ROUTINE_WARDS = [
@@ -108,9 +109,11 @@ export function BedBookingWorkspace({
   mode,
   hospitalName,
   initialData,
+  hasIcu = true,
 }: BedBookingWorkspaceProps): React.JSX.Element {
   const router = useRouter();
   const isDoctor = mode === "DOCTOR";
+  const [icuEnabled, setIcuEnabled] = React.useState<boolean>(hasIcu);
 
   const [data, setData] =
     React.useState<BedBookingDashboardPayload>(initialData);
@@ -179,8 +182,13 @@ export function BedBookingWorkspace({
   const syncDashboard = React.useCallback(async (): Promise<void> => {
     const res = await fetch("/api/bed-bookings", { cache: "no-store" });
     if (!res.ok) return;
-    const next = (await res.json()) as BedBookingDashboardPayload;
+    const next = (await res.json()) as BedBookingDashboardPayload & {
+      hasIcu?: boolean;
+    };
     setData(next);
+    if (typeof next.hasIcu === "boolean") {
+      setIcuEnabled(next.hasIcu);
+    }
   }, []);
 
   const { isSyncing, lastSyncedAt, syncNow } = useLiveSync({
@@ -227,9 +235,29 @@ export function BedBookingWorkspace({
     }
   }
 
+  const visibleWardOptions = React.useMemo(
+    () =>
+      (isDoctor ? EMERGENCY_WARDS : ROUTINE_WARDS).filter(
+        (w) => icuEnabled || w.value !== "ICU"
+      ),
+    [isDoctor, icuEnabled]
+  );
+
+  const visibleWardFilters = React.useMemo(
+    () => ALL_WARD_FILTERS.filter((w) => icuEnabled || w.value !== "ICU"),
+    [icuEnabled]
+  );
+
+  const effectiveWardType =
+    !icuEnabled && wardType === "ICU"
+      ? isDoctor
+        ? "EMERGENCY"
+        : "GENERAL"
+      : wardType;
+
   const wardBeds = React.useMemo(
-    () => data.beds.filter((b) => b.wardType === wardType),
-    [data.beds, wardType]
+    () => data.beds.filter((b) => b.wardType === effectiveWardType),
+    [data.beds, effectiveWardType]
   );
 
   const availableWardBeds = React.useMemo(
@@ -318,7 +346,7 @@ export function BedBookingWorkspace({
                     gender: newGender,
                   }
                 : undefined,
-            wardType,
+            wardType: effectiveWardType,
             bedId: effectiveBedId,
             priority,
             reason,
@@ -326,7 +354,7 @@ export function BedBookingWorkspace({
           }
         : {
             patientId: effectivePatientId,
-            wardType,
+            wardType: effectiveWardType,
             bedId: effectiveBedId,
             doctorId,
             admissionDate,
@@ -772,14 +800,14 @@ export function BedBookingWorkspace({
             </label>
             <select
               id="bb-ward"
-              value={wardType}
+              value={effectiveWardType}
               onChange={(e) => {
                 setWardType(e.target.value);
                 setBedId("");
               }}
               className="glass-input h-10 w-full px-3 text-xs"
             >
-              {(isDoctor ? EMERGENCY_WARDS : ROUTINE_WARDS).map((w) => (
+              {visibleWardOptions.map((w) => (
                 <option key={w.value} value={w.value}>
                   {w.label}
                 </option>
@@ -1183,7 +1211,7 @@ export function BedBookingWorkspace({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {ALL_WARD_FILTERS.map((w) => (
+          {visibleWardFilters.map((w) => (
             <button
               key={w.value}
               type="button"

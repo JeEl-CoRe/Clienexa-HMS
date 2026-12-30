@@ -6,6 +6,7 @@ import { runDummyPasswordCheck, verifyPassword } from "@/lib/auth/password";
 import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
 import { attachSessionCookie, createDbSession } from "@/lib/auth/session";
 import { getPatientAboutMeProfile } from "@/lib/services/patient-profile";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { loginSchema } from "@/lib/validators/auth";
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -105,6 +106,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     const profile = await getPatientAboutMeProfile(user.id);
     if (!profile?.isComplete) {
       redirectTo = "/patient/profile?setup=1";
+    }
+  } else if (role === "RECEPTIONIST" && hospitalId) {
+    const sub = await getHospitalSubscriptionState(hospitalId);
+    if (!sub.hasActivePlan) {
+      redirectTo = "/receptionist/choose-plan";
     }
   }
 

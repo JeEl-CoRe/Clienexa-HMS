@@ -129,6 +129,21 @@ enum DiscountType {
   PERCENT
 }
 
+enum SubscriptionPlanCode {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum SubscriptionAddonCode {
+  ICU
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -163,6 +178,8 @@ model User {
   finalizedBills       Bill[]               @relation("BillFinalizedBy")
   cancelledBills       Bill[]               @relation("BillCancelledBy")
   receivedPayments     Payment[]            @relation("PaymentReceivedBy")
+  ownedHospitals       Hospital[]           @relation("HospitalOwner")
+  ownedSubscriptions   Subscription[]       @relation("SubscriptionOwner")
   auditLogs            AuditLog[]
 }
 
@@ -229,10 +246,12 @@ model Hospital {
   reviewNotes      String?
   reviewedAt       DateTime?
   reviewedById     String?
+  ownerId          String?
   createdAt        DateTime               @default(now())
   updatedAt        DateTime               @updatedAt
 
   reviewedBy      User?                    @relation("ReviewedHospitals", fields: [reviewedById], references: [id], onDelete: SetNull)
+  owner           User?                    @relation("HospitalOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   licenseDocument HospitalLicenseDocument?
   inviteCodes     HospitalInviteCode[]
   beds            Bed[]
@@ -241,6 +260,7 @@ model Hospital {
   billSetting     BillSetting?
   bills           Bill[]
   payments        Payment[]
+  subscriptions   Subscription[]
   doctors         DoctorProfile[]
   staff           StaffProfile[]
   appointments      Appointment[]
@@ -592,11 +612,51 @@ model StaffProfile {
   hospitalId   String
   department   StaffDepartment
   employeeCode String?
+  isOwner      Boolean         @default(false)
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   hospital Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
 
   @@index([hospitalId, department])
+}
+
+model Subscription {
+  id          String               @id @default(cuid())
+  hospitalId  String
+  ownerUserId String?
+  planCode    SubscriptionPlanCode
+  status      SubscriptionStatus   @default(ACTIVE)
+  basePrice   Int
+  totalPrice  Int
+  currency    String               @default("INR")
+  startsAt    DateTime
+  expiresAt   DateTime
+  paymentMode String               @default("DEMO")
+  paymentRef  String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  hospital Hospital            @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  owner    User?               @relation("SubscriptionOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  addons   SubscriptionAddon[]
+
+  @@index([hospitalId, status, expiresAt])
+  @@map("subscriptions")
+}
+
+model SubscriptionAddon {
+  id             String                @id @default(cuid())
+  subscriptionId String
+  addonCode      SubscriptionAddonCode
+  price          Int
+  isActive       Boolean               @default(true)
+  purchasedAt    DateTime              @default(now())
+  createdAt      DateTime              @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, addonCode])
+  @@map("subscription_addons")
 }
 
 model Appointment {

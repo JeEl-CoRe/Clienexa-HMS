@@ -7,6 +7,7 @@ import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
 import { attachSessionCookie, createDbSession } from "@/lib/auth/session";
 import { mergeMatchingWalkInsIntoAppUser } from "@/lib/services/patient-identity";
 import { getPatientAboutMeProfile } from "@/lib/services/patient-profile";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { registerSchema } from "@/lib/validators/auth";
 import { Prisma, StaffDepartment } from "@/lib/generated/prisma/client";
 
@@ -178,6 +179,11 @@ export async function POST(request: Request): Promise<NextResponse> {
       const profile = await getPatientAboutMeProfile(createdUser.user.id);
       if (!profile?.isComplete) {
         redirectTo = "/patient/profile?setup=1";
+      }
+    } else if (role === "RECEPTIONIST" && createdUser.hospitalId) {
+      const sub = await getHospitalSubscriptionState(createdUser.hospitalId);
+      if (!sub.hasActivePlan) {
+        redirectTo = "/receptionist/choose-plan";
       }
     }
 

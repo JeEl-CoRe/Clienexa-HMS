@@ -87,11 +87,15 @@ export function BedPricingManager({
     if (!res.ok) return;
     const data = (await res.json()) as {
       categories?: ReceptionistBedCategoryItem[];
+      hasIcu?: boolean;
     };
     if (!data.categories) return;
 
     const prevMap = new Map(categoriesRef.current.map((c) => [c.type, c]));
-    const nextList = data.categories;
+    const nextList =
+      data.hasIcu === false
+        ? data.categories.filter((c) => c.type !== "ICU")
+        : data.categories;
 
     setCategories(nextList);
     setDrafts((prevDrafts) => {

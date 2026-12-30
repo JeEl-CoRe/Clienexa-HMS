@@ -5,6 +5,7 @@ import {
   listHospitalBedCategories,
   upsertHospitalBedCategory,
 } from "@/lib/services/receptionist-beds";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { upsertBedCategorySchema } from "@/lib/validators/bed";
 
 export async function GET(): Promise<NextResponse> {
@@ -18,8 +19,12 @@ export async function GET(): Promise<NextResponse> {
     );
   }
 
-  const categories = await listHospitalBedCategories(guard.user.hospitalId);
-  return NextResponse.json({ categories }, { status: 200 });
+  const [categories, hasIcu] = await Promise.all([
+    listHospitalBedCategories(guard.user.hospitalId),
+    hospitalHasIcuAccess(guard.user.hospitalId),
+  ]);
+  const visible = hasIcu ? categories : categories.filter((c) => c.type !== "ICU");
+  return NextResponse.json({ categories: visible, hasIcu }, { status: 200 });
 }
 
 export async function PUT(request: Request): Promise<NextResponse> {
@@ -56,6 +61,19 @@ export async function PUT(request: Request): Promise<NextResponse> {
       { error: parsed.error.issues[0]?.message ?? "Invalid bed category input" },
       { status: 400 }
     );
+  }
+
+  if (parsed.data.type === "ICU") {
+    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
+    if (!hasIcu) {
+      return NextResponse.json(
+        {
+          error:
+            "ICU Module is locked on your current plan. Purchase the ICU Module from My Subscription to manage ICU beds.",
+        },
+        { status: 403 }
+      );
+    }
   }
 
   try {

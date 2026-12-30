@@ -1,8 +1,10 @@
 import * as React from "react";
+import { redirect } from "next/navigation";
 import { BedPricingManager } from "@/components/receptionist/bed-pricing-manager";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
 import { listHospitalBedCategories } from "@/lib/services/receptionist-beds";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 async function ReceptionistBedsContent(): Promise<React.JSX.Element> {
   const user = await requireRole("RECEPTIONIST");
@@ -17,7 +19,16 @@ async function ReceptionistBedsContent(): Promise<React.JSX.Element> {
     );
   }
 
-  const categories = await listHospitalBedCategories(user.hospitalId);
+  const sub = await getHospitalSubscriptionState(user.hospitalId);
+  if (!sub.hasActivePlan) {
+    redirect("/receptionist/choose-plan");
+  }
+
+  const rawCategories = await listHospitalBedCategories(user.hospitalId);
+  const categories = sub.hasIcu
+    ? rawCategories
+    : rawCategories.filter((c) => c.type !== "ICU");
+
   return (
     <BedPricingManager
       hospitalName={user.hospitalName ?? "Your Hospital"}
