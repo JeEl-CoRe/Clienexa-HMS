@@ -2,6 +2,7 @@ import * as React from "react";
 import { ConsultationQueue } from "@/components/doctor/consultation-queue";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
+import { listDoctorAdmittedPatients } from "@/lib/services/doctor-admitted";
 import { listDoctorAppointments } from "@/lib/services/doctor-appointments";
 
 async function DoctorDashboardContent(): Promise<React.JSX.Element> {
@@ -17,11 +18,18 @@ async function DoctorDashboardContent(): Promise<React.JSX.Element> {
     );
   }
 
-  const { appointments, summary } = await listDoctorAppointments({
-    doctorProfileId: user.doctorProfileId,
-    doctorUserId: user.id,
-    hospitalId: user.hospitalId,
-  });
+  const [{ appointments, summary }, admittedPatients] = await Promise.all([
+    listDoctorAppointments({
+      doctorProfileId: user.doctorProfileId,
+      doctorUserId: user.id,
+      hospitalId: user.hospitalId,
+    }),
+    listDoctorAdmittedPatients({
+      doctorProfileId: user.doctorProfileId,
+      doctorUserId: user.id,
+      hospitalId: user.hospitalId,
+    }),
+  ]);
 
   const todayIsoDate = new Date().toISOString().slice(0, 10);
 
@@ -29,6 +37,7 @@ async function DoctorDashboardContent(): Promise<React.JSX.Element> {
     <ConsultationQueue
       initialAppointments={appointments}
       initialSummary={summary}
+      initialAdmittedPatients={admittedPatients}
       todayIsoDate={todayIsoDate}
     />
   );

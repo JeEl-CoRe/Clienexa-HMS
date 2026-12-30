@@ -52,6 +52,15 @@ export async function POST(request: Request): Promise<NextResponse> {
           { status: 404 }
         );
       }
+      if (error.message === "PATIENT_NOT_ADMITTED_BY_DOCTOR") {
+        return NextResponse.json(
+          {
+            error:
+              "Only patients marked 'Admit the Patient' by a doctor can be allotted a bed.",
+          },
+          { status: 400 }
+        );
+      }
       if (error.message === "DOCTOR_NOT_IN_HOSPITAL") {
         return NextResponse.json(
           { error: "Selected doctor does not belong to your hospital." },

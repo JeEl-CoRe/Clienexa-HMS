@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
+  BedDouble,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -15,8 +16,10 @@ import {
   X,
 } from "lucide-react";
 import { ActiveConsultationWorkspace } from "@/components/doctor/active-consultation-workspace";
+import { AdmittedPatientsWorkspace } from "@/components/doctor/admitted-patients-workspace";
 import { LiveSyncBadge } from "@/components/layout/live-sync-badge";
 import { useLiveSync } from "@/lib/hooks/use-live-sync";
+import type { AdmittedPatientItem } from "@/lib/services/doctor-admitted";
 import { formatWeightDisplay, hasAnyVitals } from "@/lib/vitals";
 import type {
   DoctorAppointmentItem,
@@ -26,14 +29,16 @@ import type {
 interface ConsultationQueueProps {
   initialAppointments: DoctorAppointmentItem[];
   initialSummary: DoctorQueueSummary;
+  initialAdmittedPatients: AdmittedPatientItem[];
   todayIsoDate: string;
 }
 
-type StatusTab = "CURRENT" | "COMPLETED";
+type StatusTab = "CURRENT" | "ADMITTED" | "COMPLETED";
 
 export function ConsultationQueue({
   initialAppointments,
   initialSummary,
+  initialAdmittedPatients,
   todayIsoDate,
 }: ConsultationQueueProps): React.JSX.Element {
   const router = useRouter();
@@ -41,19 +46,32 @@ export function ConsultationQueue({
     React.useState<DoctorAppointmentItem[]>(initialAppointments);
   const [summary, setSummary] =
     React.useState<DoctorQueueSummary>(initialSummary);
+  const [admittedPatients, setAdmittedPatients] = React.useState<
+    AdmittedPatientItem[]
+  >(initialAdmittedPatients);
   const [tab, setTab] = React.useState<StatusTab>("CURRENT");
   const [completedQuery, setCompletedQuery] = React.useState("");
   const [feedback, setFeedback] = React.useState<string | null>(null);
 
   const syncQueue = React.useCallback(async (): Promise<void> => {
-    const res = await fetch("/api/doctor/appointments", { cache: "no-store" });
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      appointments?: DoctorAppointmentItem[];
-      summary?: DoctorQueueSummary;
-    };
-    if (data.appointments) setAppointments(data.appointments);
-    if (data.summary) setSummary(data.summary);
+    const [apptRes, admittedRes] = await Promise.all([
+      fetch("/api/doctor/appointments", { cache: "no-store" }),
+      fetch("/api/doctor/admitted-patients", { cache: "no-store" }),
+    ]);
+    if (apptRes.ok) {
+      const data = (await apptRes.json()) as {
+        appointments?: DoctorAppointmentItem[];
+        summary?: DoctorQueueSummary;
+      };
+      if (data.appointments) setAppointments(data.appointments);
+      if (data.summary) setSummary(data.summary);
+    }
+    if (admittedRes.ok) {
+      const data = (await admittedRes.json()) as {
+        admittedPatients?: AdmittedPatientItem[];
+      };
+      if (data.admittedPatients) setAdmittedPatients(data.admittedPatients);
+    }
   }, []);
 
   const { isSyncing, lastSyncedAt, syncNow } = useLiveSync({
@@ -136,6 +154,12 @@ export function ConsultationQueue({
                     label: "Current Patient",
                     count: currentPatient ? 1 : 0,
                     icon: Stethoscope,
+                  },
+                  {
+                    id: "ADMITTED",
+                    label: "Admitted Patients",
+                    count: admittedPatients.length,
+                    icon: BedDouble,
                   },
                   {
                     id: "COMPLETED",
@@ -261,6 +285,15 @@ export function ConsultationQueue({
             </p>
           </div>
         )
+      ) : tab === "ADMITTED" ? (
+        <AdmittedPatientsWorkspace
+          admittedPatients={admittedPatients}
+          onPrescriptionIssued={async (message) => {
+            setFeedback(message);
+            await syncQueue();
+            router.refresh();
+          }}
+        />
       ) : filteredCompleted.length === 0 ? (
         <div className="glass-card flex flex-col items-center gap-2.5 px-6 py-16 text-center">
           <div className="flex size-12 items-center justify-center rounded-full border border-white/80 bg-white/50 text-[#475569]">

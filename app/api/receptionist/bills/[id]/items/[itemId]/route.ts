@@ -66,6 +66,15 @@ export async function PATCH(
           { status: 409 }
         );
       }
+      if (error.message === "PHARMACY_AUTO_ONLY") {
+        return NextResponse.json(
+          {
+            error:
+              "Pharmacy charges are synced automatically from Hospital Pharmacy dispatch and cannot be edited manually.",
+          },
+          { status: 400 }
+        );
+      }
     }
     console.error("Update bill item error:", error);
     return NextResponse.json(
@@ -116,6 +125,15 @@ export async function DELETE(
         return NextResponse.json(
           { error: "Final or cancelled bills are locked and cannot be edited." },
           { status: 409 }
+        );
+      }
+      if (error.message === "PHARMACY_AUTO_ONLY") {
+        return NextResponse.json(
+          {
+            error:
+              "Pharmacy charges are synced automatically from Hospital Pharmacy dispatch and cannot be removed manually.",
+          },
+          { status: 400 }
         );
       }
     }

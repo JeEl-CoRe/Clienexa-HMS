@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  BedDouble,
   Calendar,
   CheckCircle2,
   ExternalLink,
@@ -11,9 +12,11 @@ import {
   Sparkles,
   Stethoscope,
   UserRound,
+  Wallet,
   X,
 } from "lucide-react";
 import { LiveSyncBadge } from "@/components/layout/live-sync-badge";
+import { formatInr } from "@/lib/billing/calculations";
 import { useLiveSync } from "@/lib/hooks/use-live-sync";
 import type { PharmacyPrescriptionRecord } from "@/lib/services/pharmacy-prescriptions";
 
@@ -218,6 +221,12 @@ export function DispenseHistory({
                       <h2 className="font-sans text-lg font-extrabold tracking-tight text-[#0F172A]">
                         {rx.patient.name}
                       </h2>
+                      {rx.isAdmitted && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/35 bg-[#E0F2FE]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#075985]">
+                          <BedDouble className="size-3" />
+                          ADMITTED · {rx.admittedBedLabel}
+                        </span>
+                      )}
                       {rx.hasOutOfStock ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#E11D48]/35 bg-[#FFE4E6]/85 px-2.5 py-0.5 text-[11px] font-bold text-[#881337]">
                           <AlertTriangle className="size-3" />
@@ -264,6 +273,28 @@ export function DispenseHistory({
                     </a>
                   )}
                 </header>
+
+                {/* Pharmacy Payment Status Strip */}
+                {rx.pharmacyBillAmount > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#00685F]/20 bg-[#E6F4F1]/40 px-3.5 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Wallet className="size-3.5 text-[#00685F]" />
+                      <span className="font-mono font-bold text-[#0F172A]">
+                        Bill: {formatInr(rx.pharmacyBillAmount)}
+                      </span>
+                      <span className="rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#003732]">
+                        PAID AT PHARMACY ({formatInr(rx.pharmacyBillAmount)}
+                        {rx.pharmacyPaymentMode
+                          ? ` · ${rx.pharmacyPaymentMode}`
+                          : ""}
+                        )
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-medium text-[#475569]">
+                      Synced to Hospital Bill as Paid (view only)
+                    </span>
+                  </div>
+                )}
 
                 <div className="rounded-xl border border-white/80 bg-white/50 px-3.5 py-2 text-sm text-[#0F172A]">
                   <span className="font-bold text-[#475569]">Diagnosis:</span>{" "}

@@ -34,6 +34,7 @@ function isPrismaClientCurrent(
     client !== undefined &&
     "hospitalBed" in client &&
     "bedBooking" in client &&
+    "admissionRequest" in client &&
     "billSetting" in client &&
     "bill" in client &&
     "billItem" in client &&

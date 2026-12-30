@@ -3,7 +3,7 @@ import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
 import {
   getHospitalBillDetail,
-  updateProvisionalBill,
+  updatePendingBill,
 } from "@/lib/services/billing";
 import { updateBillSchema } from "@/lib/validators/billing";
 
@@ -75,7 +75,7 @@ export async function PATCH(
 
   const { id } = await context.params;
   try {
-    const bill = await updateProvisionalBill({
+    const bill = await updatePendingBill({
       billId: id,
       hospitalId: guard.user.hospitalId,
       input: parsed.data,
@@ -88,7 +88,7 @@ export async function PATCH(
       }
       if (error.message === "BILL_LOCKED") {
         return NextResponse.json(
-          { error: "Final or cancelled bills are locked and cannot be edited." },
+          { error: "Paid bills are locked and cannot be edited." },
           { status: 409 }
         );
       }

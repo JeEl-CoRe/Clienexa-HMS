@@ -29,6 +29,7 @@ export async function POST(
     const result = await syncBillAutoCharges({
       billId: id,
       hospitalId: guard.user.hospitalId,
+      actorUserId: guard.user.id,
     });
     return NextResponse.json(result, { status: 200 });
   } catch (error: unknown) {

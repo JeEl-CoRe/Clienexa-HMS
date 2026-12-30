@@ -375,6 +375,8 @@ export async function createManualWalkInAppointment(params: {
         ? "Walk-in appointment (no preference — auto-assigned to available doctor)"
         : "Walk-in appointment registered at front desk (no doctor preference)";
 
+    const trimmedReason = params.input.reason?.trim() || null;
+
     const row = await tx.appointment.create({
       data: {
         appointmentNumber,
@@ -384,7 +386,7 @@ export async function createManualWalkInAppointment(params: {
         hospitalId: params.hospitalId,
         doctorId: assignedDoctorId,
         scheduledAt: now,
-        reason: params.input.reason,
+        reason: trimmedReason,
         notes: deskNote,
         handledById: params.receptionistUserId,
         handledAt: now,
@@ -634,12 +636,14 @@ export interface SaveVitalsResult {
   patientId: string;
   patientName: string;
   replacedPrevious: boolean;
+  reason: string | null;
   vitals: AppointmentVitalsInfo;
 }
 
 /**
  * Records or replaces a patient's vital signs (BP & Weight mandatory; Pulse & Sugar optional)
  * on their single PatientProfile row — never creating a duplicate vitals row on revisits.
+ * For walk-in patients only, also captures/updates the appointment's visiting reason together with vitals.
  */
 export async function saveAppointmentPatientVitals(params: {
   appointmentId: string;
@@ -657,10 +661,12 @@ export async function saveAppointmentPatientVitals(params: {
         id: true,
         appointmentNumber: true,
         type: true,
+        reason: true,
         patientId: true,
         patient: {
           select: {
             name: true,
+            email: true,
             patientProfile: {
               select: {
                 vitalBp: true,
@@ -679,6 +685,27 @@ export async function saveAppointmentPatientVitals(params: {
 
     if (existing.type !== AppointmentType.DOCTOR) {
       throw new Error("VITALS_DOCTOR_ONLY");
+    }
+
+    const isWalkIn = isWalkInVisit(
+      existing.appointmentNumber,
+      existing.patient.email
+    );
+    let finalReason = existing.reason;
+
+    if (isWalkIn) {
+      const submittedReason = params.input.reason?.trim() ?? "";
+      const resolvedReason = submittedReason || (existing.reason?.trim() ?? "");
+      if (resolvedReason.length < 2) {
+        throw new Error("WALKIN_REASON_REQUIRED");
+      }
+      if (submittedReason && submittedReason !== existing.reason) {
+        await tx.appointment.update({
+          where: { id: existing.id },
+          data: { reason: submittedReason },
+        });
+      }
+      finalReason = resolvedReason;
     }
 
     const hadPreviousVitals = Boolean(
@@ -728,6 +755,8 @@ export async function saveAppointmentPatientVitals(params: {
           hospitalId: params.hospitalId,
           appointmentId: existing.id,
           appointmentNumber: existing.appointmentNumber,
+          isWalkIn,
+          reason: isWalkIn ? finalReason : undefined,
           replacedPrevious: hadPreviousVitals,
           bp: savedProfile.vitalBp,
           weightKg: toNumericWeight(savedProfile.vitalWeightKg),
@@ -743,6 +772,7 @@ export async function saveAppointmentPatientVitals(params: {
       patientId: existing.patientId,
       patientName: existing.patient.name,
       replacedPrevious: hadPreviousVitals,
+      reason: finalReason,
       vitals: {
         bp: savedProfile.vitalBp,
         pulse: savedProfile.vitalPulse,

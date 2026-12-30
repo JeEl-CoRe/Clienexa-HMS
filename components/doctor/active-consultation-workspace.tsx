@@ -6,6 +6,7 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
+  BedDouble,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -175,7 +176,10 @@ export function ActiveConsultationWorkspace({
   const [rxSent, setRxSent] = React.useState(false);
 
   // Submission state
-  const [submitting, setSubmitting] = React.useState(false);
+  const [submittingAction, setSubmittingAction] = React.useState<
+    "complete" | "admit" | null
+  >(null);
+  const submitting = submittingAction !== null;
   const [progressLabel, setProgressLabel] = React.useState<string>("");
   const [error, setError] = React.useState<string | null>(null);
 
@@ -293,7 +297,9 @@ export function ActiveConsultationWorkspace({
     setMedicines((prev) => prev.filter((_, idx) => idx !== index));
   }
 
-  async function handleCompleteConsultation(): Promise<void> {
+  async function handleFinalizeConsultation(
+    mode: "complete" | "admit"
+  ): Promise<void> {
     setError(null);
 
     const shouldSendReport = hasReportInput && !reportSent;
@@ -375,7 +381,7 @@ export function ActiveConsultationWorkspace({
       }
     }
 
-    setSubmitting(true);
+    setSubmittingAction(mode);
     const completedActions: string[] = [];
 
     try {
@@ -473,7 +479,57 @@ export function ActiveConsultationWorkspace({
         completedActions.push("Prescription sent to Pharmacy & Patient");
       }
 
-      // Step 3: Mark Appointment Completed (advances FIFO queue & updates Receptionist)
+      // Step 3: Either Complete OR Admit the Patient (completes visit + sends to Receptionist Bed Booking)
+      if (mode === "admit") {
+        setProgressLabel("Recommending patient for admission...");
+        const admitReason =
+          effectiveDiagnosis ||
+          appointment.reason?.trim() ||
+          "Recommended for inpatient admission by doctor";
+
+        const admitRes = await fetch(
+          `/api/doctor/appointments/${appointment.id}/admit`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reason: admitReason }),
+          }
+        );
+
+        const admitData = (await admitRes.json()) as {
+          appointmentNumber?: string;
+          patientName?: string;
+          alreadyInBed?: boolean;
+          remainingInQueue?: number;
+          error?: string;
+        };
+
+        if (!admitRes.ok) {
+          setError(
+            admitData.error ??
+              "Unable to admit patient. Saved report/prescription will not be duplicated on retry."
+          );
+          return;
+        }
+
+        const actionsText =
+          completedActions.length > 0
+            ? ` ${completedActions.join(" · ")}.`
+            : "";
+        const admitNotice = admitData.alreadyInBed
+          ? ` ${admitData.patientName ?? appointment.patient.name} already has an active bed — open Admitted Patients to prescribe.`
+          : ` ${admitData.patientName ?? appointment.patient.name} added to Receptionist Bed Booking for bed allotment.`;
+        const nextNotice =
+          (admitData.remainingInQueue ?? 0) > 0
+            ? " Next waiting patient loaded."
+            : "";
+
+        await onCompleted(
+          `${admitData.appointmentNumber ?? appointment.appointmentNumber} completed & marked for Admission.${actionsText}${admitNotice}${nextNotice}`
+        );
+        return;
+      }
+
       setProgressLabel("Completing appointment & advancing queue...");
       const completeRes = await fetch(
         `/api/doctor/appointments/${appointment.id}/complete`,
@@ -511,9 +567,9 @@ export function ActiveConsultationWorkspace({
         `${completeData.appointmentNumber ?? appointment.appointmentNumber} marked COMPLETED.${actionsText}${nextNotice}`
       );
     } catch {
-      setError("Network error while completing consultation. Please retry.");
+      setError("Network error while finishing consultation. Please retry.");
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(null);
       setProgressLabel("");
     }
   }
@@ -1239,26 +1295,47 @@ export function ActiveConsultationWorkspace({
             </ul>
           </div>
 
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleCompleteConsultation}
-            className="glass-btn-solid h-12 shrink-0 px-7 text-sm"
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                {progressLabel || "Completing..."}
-              </>
-            ) : (
-              <>
-                <ClipboardCheck className="size-4" />
-                {waitingAfterCurrentCount > 0
-                  ? "Mark as Complete & Call Next"
-                  : "Mark as Complete"}
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleFinalizeConsultation("complete")}
+              className="glass-btn-solid h-12 shrink-0 px-7 text-sm"
+            >
+              {submittingAction === "complete" ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  {progressLabel || "Completing..."}
+                </>
+              ) : (
+                <>
+                  <ClipboardCheck className="size-4" />
+                  {waitingAfterCurrentCount > 0
+                    ? "Mark as Complete & Call Next"
+                    : "Mark as Complete"}
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleFinalizeConsultation("admit")}
+              className="inline-flex h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#1D4ED8]/35 bg-[#DFE9FC] px-6 text-sm font-bold text-[#1D4ED8] shadow-sm transition-all hover:bg-[#D0E0FC] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submittingAction === "admit" ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  {progressLabel || "Admitting..."}
+                </>
+              ) : (
+                <>
+                  <BedDouble className="size-4" />
+                  Admit the Patient
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </section>
     </div>

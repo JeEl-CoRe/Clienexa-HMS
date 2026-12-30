@@ -3,8 +3,10 @@ import { compareAcceptedQueueOrder } from "@/lib/queue-order";
 import { computeAgeFromDob } from "@/lib/services/patient-identity";
 import { toNumericWeight, type AppointmentVitalsInfo } from "@/lib/vitals";
 import {
+  AdmissionRequestStatus,
   AppointmentStatus,
   AppointmentType,
+  BedBookingStatus,
   Role,
 } from "@/lib/generated/prisma/client";
 
@@ -340,6 +342,185 @@ export async function completeDoctorAppointment(params: {
       appointmentNumber: updated.appointmentNumber,
       status: "COMPLETED",
       notes: updated.notes,
+      remainingInQueue,
+    };
+  });
+}
+
+export interface AdmitDoctorAppointmentResult {
+  id: string;
+  appointmentNumber: string;
+  status: "COMPLETED";
+  patientId: string;
+  patientName: string;
+  admissionRequestId: string | null;
+  alreadyInBed: boolean;
+  remainingInQueue: number;
+}
+
+/**
+ * Completes the doctor's active #1 consultation and creates a PENDING_BED
+ * admission request so the patient appears in Receptionist Bed Booking.
+ */
+export async function admitDoctorAppointment(params: {
+  appointmentId: string;
+  doctorProfileId: string;
+  doctorUserId: string;
+  hospitalId: string;
+  reason?: string;
+}): Promise<AdmitDoctorAppointmentResult> {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.appointment.findFirst({
+      where: {
+        id: params.appointmentId,
+        doctorId: params.doctorProfileId,
+        hospitalId: params.hospitalId,
+      },
+      select: {
+        id: true,
+        appointmentNumber: true,
+        status: true,
+        reason: true,
+        notes: true,
+        patientId: true,
+        patient: { select: { name: true } },
+      },
+    });
+
+    if (!existing) {
+      throw new Error("APPOINTMENT_NOT_FOUND");
+    }
+
+    if (existing.status !== AppointmentStatus.ACCEPTED) {
+      throw new Error("ONLY_ACCEPTED_CAN_COMPLETE");
+    }
+
+    // Strict FIFO enforcement: doctor can only complete/admit the #1 current active patient
+    const activeAccepted = await tx.appointment.findMany({
+      where: {
+        doctorId: params.doctorProfileId,
+        hospitalId: params.hospitalId,
+        type: AppointmentType.DOCTOR,
+        status: AppointmentStatus.ACCEPTED,
+      },
+      select: {
+        id: true,
+        scheduledAt: true,
+        handledAt: true,
+        createdAt: true,
+      },
+    });
+    activeAccepted.sort(compareAcceptedQueueOrder);
+    const currentFirst = activeAccepted[0] ?? null;
+
+    if (!currentFirst || currentFirst.id !== existing.id) {
+      throw new Error("NOT_CURRENT_QUEUE_PATIENT");
+    }
+
+    const now = new Date();
+    const admissionReason =
+      params.reason?.trim() ||
+      existing.reason?.trim() ||
+      "Recommended for inpatient admission by doctor";
+
+    const updated = await tx.appointment.update({
+      where: { id: existing.id },
+      data: {
+        status: AppointmentStatus.COMPLETED,
+        handledAt: now,
+      },
+      select: {
+        id: true,
+        appointmentNumber: true,
+      },
+    });
+
+    // Check if patient is already admitted to an active bed at this hospital
+    const activeBed = await tx.bedBooking.findFirst({
+      where: {
+        hospitalId: params.hospitalId,
+        patientId: existing.patientId,
+        status: { in: [BedBookingStatus.BOOKED, BedBookingStatus.OCCUPIED] },
+      },
+      select: { id: true },
+    });
+
+    let admissionRequestId: string | null = null;
+    if (!activeBed) {
+      const existingPending = await tx.admissionRequest.findFirst({
+        where: {
+          hospitalId: params.hospitalId,
+          patientId: existing.patientId,
+          status: AdmissionRequestStatus.PENDING_BED,
+        },
+        select: { id: true },
+      });
+
+      if (existingPending) {
+        const refreshed = await tx.admissionRequest.update({
+          where: { id: existingPending.id },
+          data: {
+            doctorId: params.doctorProfileId,
+            appointmentId: existing.id,
+            reason: admissionReason,
+            requestedAt: now,
+          },
+          select: { id: true },
+        });
+        admissionRequestId = refreshed.id;
+      } else {
+        const createdReq = await tx.admissionRequest.create({
+          data: {
+            hospitalId: params.hospitalId,
+            patientId: existing.patientId,
+            doctorId: params.doctorProfileId,
+            appointmentId: existing.id,
+            status: AdmissionRequestStatus.PENDING_BED,
+            reason: admissionReason,
+            requestedAt: now,
+          },
+          select: { id: true },
+        });
+        admissionRequestId = createdReq.id;
+      }
+    }
+
+    const remainingInQueue = await tx.appointment.count({
+      where: {
+        doctorId: params.doctorProfileId,
+        hospitalId: params.hospitalId,
+        type: AppointmentType.DOCTOR,
+        status: AppointmentStatus.ACCEPTED,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorId: params.doctorUserId,
+        actorRole: Role.DOCTOR,
+        action: "PATIENT_ADMITTED_BY_DOCTOR",
+        entityType: "AdmissionRequest",
+        entityId: admissionRequestId ?? updated.id,
+        metadata: {
+          hospitalId: params.hospitalId,
+          doctorProfileId: params.doctorProfileId,
+          patientId: existing.patientId,
+          appointmentId: updated.id,
+          appointmentNumber: updated.appointmentNumber,
+          alreadyInBed: Boolean(activeBed),
+          remainingInQueue,
+        },
+      },
+    });
+
+    return {
+      id: updated.id,
+      appointmentNumber: updated.appointmentNumber,
+      status: "COMPLETED",
+      patientId: existing.patientId,
+      patientName: existing.patient.name,
+      admissionRequestId,
+      alreadyInBed: Boolean(activeBed),
       remainingInQueue,
     };
   });

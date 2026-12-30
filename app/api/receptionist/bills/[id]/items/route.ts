@@ -45,6 +45,7 @@ export async function POST(
     const bill = await addBillLineItem({
       billId: id,
       hospitalId: guard.user.hospitalId,
+      actorUserId: guard.user.id,
       input: parsed.data,
     });
     return NextResponse.json({ bill }, { status: 201 });
@@ -57,6 +58,15 @@ export async function POST(
         return NextResponse.json(
           { error: "Final or cancelled bills are locked and cannot be edited." },
           { status: 409 }
+        );
+      }
+      if (error.message === "PHARMACY_AUTO_ONLY") {
+        return NextResponse.json(
+          {
+            error:
+              "Pharmacy charges are added automatically when Hospital Pharmacy dispatches an order and cannot be added manually.",
+          },
+          { status: 400 }
         );
       }
     }

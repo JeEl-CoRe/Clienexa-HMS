@@ -59,9 +59,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const bill = await createOrOpenHospitalBill({
       hospitalId: guard.user.hospitalId,
       actorUserId: guard.user.id,
-      bedBookingId: parsed.data.bedBookingId || undefined,
-      patientId: parsed.data.patientId || undefined,
-      isOutpatientSale: parsed.data.isOutpatientSale,
+      bedBookingId: parsed.data.bedBookingId,
       notes: parsed.data.notes,
     });
     return NextResponse.json({ bill }, { status: 201 });
@@ -73,10 +71,13 @@ export async function POST(request: Request): Promise<NextResponse> {
           { status: 404 }
         );
       }
-      if (error.message === "PATIENT_NOT_FOUND") {
+      if (error.message === "PATIENT_NOT_DISCHARGED") {
         return NextResponse.json(
-          { error: "Patient account not found." },
-          { status: 404 }
+          {
+            error:
+              "Only discharged patients can be billed. Discharge the patient in Bed Booking first.",
+          },
+          { status: 400 }
         );
       }
     }

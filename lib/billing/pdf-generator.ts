@@ -190,11 +190,9 @@ export async function generateBillPdfBytes(bill: BillDetailView): Promise<Uint8A
 
   // Title bar
   const billTitle =
-    bill.status === "CANCELLED"
-      ? `${bill.billType === "FINAL" ? "FINAL BILL" : "PROVISIONAL BILL"} (CANCELLED)`
-      : bill.billType === "FINAL"
-        ? "FINAL BILL"
-        : "PROVISIONAL BILL";
+    bill.status === "PAID"
+      ? "HOSPITAL BILL - PAID"
+      : "HOSPITAL BILL - PENDING";
   const titleW = fontBold.widthOfTextAtSize(billTitle, 13);
   page.drawRectangle({
     x: MARGIN,
@@ -228,12 +226,12 @@ export async function generateBillPdfBytes(bill: BillDetailView): Promise<Uint8A
   ];
   const rightRows: Array<[string, string]> = [
     ["Bill No.", bill.billNumber],
-    ["Bill Date", fmtDate(bill.finalizedAt ?? bill.createdAt, true)],
-    ["Admission No.", bill.admissionNumber ?? (bill.isOutpatientSale ? "OPD / Retail" : "-")],
+    ["Bill Date", fmtDate(bill.paidAt ?? bill.createdAt, true)],
+    ["Admission No.", bill.admissionNumber ?? "-"],
     ["Admission Date", fmtDate(bill.admissionDate, true)],
     [
       "Discharge Date",
-      bill.dischargeDate ? fmtDate(bill.dischargeDate, true) : bill.bedBookingId ? "Admitted" : "-",
+      bill.dischargeDate ? fmtDate(bill.dischargeDate, true) : "-",
     ],
     ["Bed No.", bill.bedLabel ?? "-"],
   ];
@@ -405,23 +403,13 @@ export async function generateBillPdfBytes(bill: BillDetailView): Promise<Uint8A
     leftY -= 11;
     for (const p of bill.payments) {
       page.drawText(
-        safeText(`${fmtDate(p.paidAt)} | ${p.mode}${p.isAdvance ? " (Adv)" : ""} | ${formatInrAscii(p.amount)}${p.referenceNo ? ` | Ref: ${p.referenceNo}` : ""}`),
+        safeText(
+          `${fmtDate(p.paidAt)} | ${p.mode}${p.isAdvance ? " (Adv)" : ""}${p.isPharmacyPayment ? " (Paid at Pharmacy)" : ""}${p.sourceRef?.startsWith("auto:docpay:") ? " (1st Consultancy Paid)" : ""} | ${formatInrAscii(p.amount)}${p.referenceNo ? ` | Ref: ${p.referenceNo}` : ""}`
+        ),
         { x: MARGIN, y: leftY, size: 7.5, font, color: GRAY }
       );
       leftY -= 10;
     }
-  }
-
-  if (bill.cancelReason) {
-    leftY -= 8;
-    page.drawText(safeText(`Cancellation Reason: ${bill.cancelReason}`), {
-      x: MARGIN,
-      y: leftY,
-      size: 8,
-      font: fontBold,
-      color: BLACK,
-    });
-    leftY -= 11;
   }
 
   // Right: Totals Table
@@ -440,6 +428,11 @@ export async function generateBillPdfBytes(bill: BillDetailView): Promise<Uint8A
     ["Round Off", formatInrAscii(bill.roundOffAmount), false],
     ["Grand Total", formatInrAscii(bill.grandTotal), true],
     ["Advance Paid", formatInrAscii(bill.advancePaid), false],
+    ...(bill.pharmacyPaid > 0
+      ? ([["Paid at Pharmacy", formatInrAscii(bill.pharmacyPaid), false]] as Array<
+          [string, string, boolean]
+        >)
+      : []),
     ["Total Paid", formatInrAscii(bill.paidAmount), false],
     ["Balance Due", formatInrAscii(bill.balanceAmount), true],
   ];
