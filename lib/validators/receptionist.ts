@@ -43,45 +43,63 @@ export const createManualAppointmentSchema = z.object({
 });
 
 export const savePatientVitalsSchema = z.object({
-  bp: z
-    .string()
-    .trim()
-    .min(3, "Blood Pressure (BP) is required (e.g. 120/80)")
-    .max(20, "Blood Pressure (BP) is too long")
-    .refine((val) => /^\d{2,3}\s*\/\s*\d{2,3}$/.test(val), {
-      message: "Enter BP in systolic/diastolic format (e.g. 120/80)",
-    })
-    .transform((val) => {
-      const [sysRaw, diaRaw] = val.split("/");
-      const sys = Number(sysRaw.trim());
-      const dia = Number(diaRaw.trim());
-      return `${sys}/${dia}`;
-    })
-    .refine(
-      (val) => {
-        const [sys, dia] = val.split("/").map(Number);
-        return sys >= 40 && sys <= 300 && dia >= 20 && dia <= 200 && sys > dia;
-      },
-      {
-        message:
-          "Enter a realistic BP reading (e.g. 120/80 — systolic must be higher than diastolic)",
+  updateVitals: z.boolean().optional(),
+  bp: z.preprocess(
+    (val) => {
+      if (val === undefined) return undefined;
+      if (val === null) return null;
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        return trimmed === "" ? null : trimmed;
       }
-    ),
+      return val;
+    },
+    z
+      .string()
+      .max(20, "Blood Pressure (BP) is too long")
+      .refine((val) => /^\d{2,3}\s*\/\s*\d{2,3}$/.test(val), {
+        message: "Enter BP in systolic/diastolic format (e.g. 120/80)",
+      })
+      .transform((val) => {
+        const [sysRaw, diaRaw] = val.split("/");
+        const sys = Number(sysRaw.trim());
+        const dia = Number(diaRaw.trim());
+        return `${sys}/${dia}`;
+      })
+      .refine(
+        (val) => {
+          const [sys, dia] = val.split("/").map(Number);
+          return (
+            sys >= 40 && sys <= 300 && dia >= 20 && dia <= 200 && sys > dia
+          );
+        },
+        {
+          message:
+            "Enter a realistic BP reading (e.g. 120/80 — systolic must be higher than diastolic)",
+        }
+      )
+      .nullable()
+      .optional()
+  ),
   weightKg: z.preprocess(
     (val) => {
-      if (val === "" || val === null || val === undefined) return undefined;
+      if (val === undefined) return undefined;
+      if (val === "" || val === null) return null;
       return typeof val === "string" ? Number(val.trim()) : val;
     },
     z
-      .number({ message: "Weight (kg) is required" })
+      .number({ message: "Enter a valid weight in kg" })
       .finite("Enter a valid weight in kg")
       .min(0.5, "Weight must be between 0.5 and 400 kg")
       .max(400, "Weight must be between 0.5 and 400 kg")
       .transform((n) => Math.round(n * 10) / 10)
+      .nullable()
+      .optional()
   ),
   pulse: z.preprocess(
     (val) => {
-      if (val === "" || val === null || val === undefined) return null;
+      if (val === undefined) return undefined;
+      if (val === "" || val === null) return null;
       return typeof val === "string" ? Number(val.trim()) : val;
     },
     z
@@ -90,10 +108,12 @@ export const savePatientVitalsSchema = z.object({
       .min(20, "Pulse must be between 20 and 260 BPM")
       .max(260, "Pulse must be between 20 and 260 BPM")
       .nullable()
+      .optional()
   ),
   sugar: z.preprocess(
     (val) => {
-      if (val === "" || val === null || val === undefined) return null;
+      if (val === undefined) return undefined;
+      if (val === "" || val === null) return null;
       return typeof val === "string" ? Number(val.trim()) : val;
     },
     z
@@ -102,12 +122,24 @@ export const savePatientVitalsSchema = z.object({
       .min(20, "Blood Sugar must be between 20 and 900 mg/dL")
       .max(900, "Blood Sugar must be between 20 and 900 mg/dL")
       .nullable()
+      .optional()
   ),
-  reason: z
-    .string()
-    .trim()
-    .max(300, "Visiting reason must be at most 300 characters")
-    .optional(),
+  reason: z.preprocess(
+    (val) => {
+      if (val === undefined) return undefined;
+      if (val === null) return null;
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        return trimmed === "" ? null : trimmed;
+      }
+      return val;
+    },
+    z
+      .string()
+      .max(300, "Visiting reason must be at most 300 characters")
+      .nullable()
+      .optional()
+  ),
 });
 
 export type UpdateAppointmentStatusInput = z.infer<

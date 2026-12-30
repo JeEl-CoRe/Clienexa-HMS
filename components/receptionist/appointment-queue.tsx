@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   Activity,
   AlertCircle,
-  AlertTriangle,
   BedDouble,
   BellRing,
   Calendar,
@@ -15,6 +14,8 @@ import {
   ClipboardCheck,
   ClipboardList,
   Clock,
+  FileText,
+  Info,
   Loader2,
   Phone,
   Search,
@@ -67,18 +68,6 @@ interface NextCallNotification {
   patientName: string;
   appointmentNumber: string;
   phone: string | null;
-}
-
-type VitalsPromptMode =
-  | "accept_and_forward"
-  | "walkin_forward"
-  | "queue_forward"
-  | "manual";
-
-interface VitalsModalContext {
-  appointment: ReceptionistAppointmentItem;
-  mode: VitalsPromptMode;
-  noteToSave?: string;
 }
 
 /**
@@ -151,6 +140,9 @@ export function AppointmentQueue({
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<string | null>(null);
+  const [recentWalkInId, setRecentWalkInId] = React.useState<string | null>(
+    null
+  );
   const [callAlerts, setCallAlerts] = React.useState<NextCallNotification[]>(
     []
   );
@@ -164,29 +156,29 @@ export function AppointmentQueue({
       ])
     )
   );
-  // Prevent repeatedly re-opening the auto-prompt for the same forwarded #1 appointment on 5s polling
-  const promptedForwardApptIdsRef = React.useRef<Set<string>>(new Set());
 
-  // Vital Signs Warning Popup State
-  const [vitalsModal, setVitalsModal] =
-    React.useState<VitalsModalContext | null>(null);
+  // Optional Vital Signs Modal State
+  const [vitalsTarget, setVitalsTarget] =
+    React.useState<ReceptionistAppointmentItem | null>(null);
   const [vitalBp, setVitalBp] = React.useState("");
   const [vitalPulse, setVitalPulse] = React.useState("");
   const [vitalWeight, setVitalWeight] = React.useState("");
   const [vitalSugar, setVitalSugar] = React.useState("");
-  const [vitalReason, setVitalReason] = React.useState("");
   const [vitalsSubmitting, setVitalsSubmitting] = React.useState(false);
   const [vitalsError, setVitalsError] = React.useState<string | null>(null);
 
+  // Optional Visiting Reason Modal State
+  const [reasonTarget, setReasonTarget] =
+    React.useState<ReceptionistAppointmentItem | null>(null);
+  const [reasonDraft, setReasonDraft] = React.useState("");
+  const [reasonSubmitting, setReasonSubmitting] = React.useState(false);
+  const [reasonError, setReasonError] = React.useState<string | null>(null);
+
   const openVitalsDialog = React.useCallback(
-    (
-      appointment: ReceptionistAppointmentItem,
-      mode: VitalsPromptMode,
-      noteToSave?: string
-    ): void => {
+    (appointment: ReceptionistAppointmentItem): void => {
       setVitalsError(null);
-      // Keep all 4 boxes completely empty unless explicitly editing vitals already saved for THIS visit
-      if (mode === "manual" && appointment.vitals.recordedForThisVisit) {
+      // Pre-fill only if vitals were already recorded for THIS visit; otherwise start clean
+      if (appointment.vitals.recordedForThisVisit) {
         setVitalBp(appointment.vitals.bp ?? "");
         setVitalPulse(
           appointment.vitals.pulse !== null
@@ -209,8 +201,16 @@ export function AppointmentQueue({
         setVitalWeight("");
         setVitalSugar("");
       }
-      setVitalReason(appointment.isWalkIn ? (appointment.reason ?? "") : "");
-      setVitalsModal({ appointment, mode, noteToSave });
+      setVitalsTarget(appointment);
+    },
+    []
+  );
+
+  const openReasonDialog = React.useCallback(
+    (appointment: ReceptionistAppointmentItem): void => {
+      setReasonError(null);
+      setReasonDraft(appointment.reason ?? "");
+      setReasonTarget(appointment);
     },
     []
   );
@@ -266,7 +266,6 @@ export function AppointmentQueue({
       );
 
       const triggeredAlerts: NextCallNotification[] = [];
-      let forwardedMissingVitals: ReceptionistAppointmentItem | null = null;
       const nextMap = new Map<string, string>();
 
       for (const group of nextGroups) {
@@ -285,13 +284,6 @@ export function AppointmentQueue({
             appointmentNumber: group.current.appointmentNumber,
             phone: group.current.patient.phone,
           });
-          if (
-            !group.current.vitals.recordedForThisVisit &&
-            !promptedForwardApptIdsRef.current.has(group.current.id) &&
-            !forwardedMissingVitals
-          ) {
-            forwardedMissingVitals = group.current;
-          }
         }
       }
 
@@ -300,28 +292,6 @@ export function AppointmentQueue({
         setCallAlerts(triggeredAlerts);
       }
       setAppointments(nextList);
-
-      // Automatically show Vital Signs Warning Popup when a queued patient promotes forward without vitals
-      if (forwardedMissingVitals) {
-        promptedForwardApptIdsRef.current.add(forwardedMissingVitals.id);
-        setVitalsModal((prevModal) => {
-          if (prevModal) return prevModal;
-          setVitalsError(null);
-          setVitalBp("");
-          setVitalPulse("");
-          setVitalWeight("");
-          setVitalSugar("");
-          setVitalReason(
-            forwardedMissingVitals!.isWalkIn
-              ? (forwardedMissingVitals!.reason ?? "")
-              : ""
-          );
-          return {
-            appointment: forwardedMissingVitals!,
-            mode: "queue_forward",
-          };
-        });
-      }
     }
     if (data.doctors) {
       setDoctors(data.doctors);
@@ -430,16 +400,14 @@ export function AppointmentQueue({
       const created = data.appointment;
       setAppointments((prev) => [created, ...prev]);
       setWalkInOpen(false);
+      setRecentWalkInId(created.id);
       const docPart = created.doctor ? ` with ${created.doctor.name}` : "";
       const queuePart = data.queueNumber
         ? ` · Queue #${data.queueNumber}`
         : "";
       setFeedback(
-        `Walk-in appointment ${created.appointmentNumber} added for ${created.patient.name}${docPart}${queuePart} — enter Vital Signs & Visiting Reason below.`
+        `Walk-in appointment ${created.appointmentNumber} added for ${created.patient.name}${docPart}${queuePart}. Vital signs and visiting reason are optional.`
       );
-      // Immediately pop up Vital Signs warning for the newly forwarded walk-in patient
-      promptedForwardApptIdsRef.current.add(created.id);
-      openVitalsDialog(created, "walkin_forward");
       void fetchLatestQueue();
       router.refresh();
     } catch {
@@ -453,55 +421,33 @@ export function AppointmentQueue({
     event: React.FormEvent<HTMLFormElement>
   ): Promise<void> {
     event.preventDefault();
-    if (!vitalsModal) return;
+    if (!vitalsTarget) return;
 
     const trimmedBp = vitalBp.trim();
     const trimmedWeight = vitalWeight.trim();
     const trimmedPulse = vitalPulse.trim();
     const trimmedSugar = vitalSugar.trim();
-    const trimmedReason = vitalReason.trim();
-    const isWalkInTarget = vitalsModal.appointment.isWalkIn;
-
-    if (!trimmedBp) {
-      setVitalsError(
-        "Blood Pressure (BP) is mandatory before forwarding the patient (e.g. 120/80)."
-      );
-      return;
-    }
-    if (!trimmedWeight) {
-      setVitalsError(
-        "Weight (kg) is mandatory before forwarding the patient (e.g. 68)."
-      );
-      return;
-    }
-    if (isWalkInTarget && trimmedReason.length < 2) {
-      setVitalsError(
-        "Visiting Reason / Complaints is mandatory for walk-in patients."
-      );
-      return;
-    }
 
     setVitalsError(null);
     setError(null);
     setFeedback(null);
+    setRecentWalkInId(null);
     setVitalsSubmitting(true);
 
-    const targetAppt = vitalsModal.appointment;
-    const isAcceptForward = vitalsModal.mode === "accept_and_forward";
+    const targetAppt = vitalsTarget;
 
     try {
-      // Step 1: Save/Replace Vital Signs (and Visiting Reason for walk-in patients)
       const vitalsRes = await fetch(
         `/api/receptionist/appointments/${targetAppt.id}/vitals`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            bp: trimmedBp,
-            weightKg: trimmedWeight,
+            updateVitals: true,
+            bp: trimmedBp === "" ? null : trimmedBp,
+            weightKg: trimmedWeight === "" ? null : trimmedWeight,
             pulse: trimmedPulse === "" ? null : trimmedPulse,
             sugar: trimmedSugar === "" ? null : trimmedSugar,
-            ...(isWalkInTarget ? { reason: trimmedReason } : {}),
           }),
         }
       );
@@ -513,19 +459,17 @@ export function AppointmentQueue({
       if (!vitalsRes.ok || !vitalsData.vitals) {
         setVitalsError(
           vitalsData.error ??
-            "Please check the vital signs entered. BP (e.g. 120/80) and Weight (kg) are required."
+            "Please check the vital signs entered (e.g. BP 120/80, Weight in kg)."
         );
         return;
       }
 
-      // Update local state immediately for the patient's vitals (and reason for walk-ins)
       setAppointments((prev) =>
         prev.map((a) => {
           if (a.id === targetAppt.id) {
             return {
               ...a,
               vitals: vitalsData.vitals,
-              ...(isWalkInTarget ? { reason: vitalsData.reason } : {}),
             };
           }
           if (a.patient.id === targetAppt.patient.id) {
@@ -541,56 +485,31 @@ export function AppointmentQueue({
         })
       );
 
-      // Step 2: If triggered via "Accept" on a PENDING Doctor request, now accept & forward into Doctor queue
-      if (isAcceptForward) {
-        const statusRes = await fetch(
-          `/api/receptionist/appointments/${targetAppt.id}/status`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              status: "ACCEPTED",
-              notes: vitalsModal.noteToSave ?? "",
-            }),
-          }
-        );
-
-        const statusData = (await statusRes.json()) as StatusUpdateResult & {
-          error?: string;
-        };
-
-        if (!statusRes.ok) {
-          setVitalsError(
-            statusData.error ??
-              "Vital signs were saved, but accepting the appointment failed. Please try again."
-          );
-          return;
-        }
-
-        setAppointments((prev) =>
-          prev.map((a) =>
-            a.id === targetAppt.id
-              ? {
-                  ...a,
-                  status: statusData.status,
-                  notes: statusData.notes,
-                  vitals: vitalsData.vitals,
-                }
-              : a
-          )
+      const summaryParts: string[] = [];
+      if (vitalsData.vitals.bp) {
+        summaryParts.push(`BP ${vitalsData.vitals.bp} mmHg`);
+      }
+      if (vitalsData.vitals.weightKg !== null) {
+        summaryParts.push(
+          `Wt ${formatWeightDisplay(vitalsData.vitals.weightKg)}`
         );
       }
-
-      promptedForwardApptIdsRef.current.add(targetAppt.id);
+      if (vitalsData.vitals.pulse !== null) {
+        summaryParts.push(`Pulse ${vitalsData.vitals.pulse} BPM`);
+      }
+      if (vitalsData.vitals.sugar !== null) {
+        summaryParts.push(`Sugar ${vitalsData.vitals.sugar} mg/dL`);
+      }
       const replaceNote = vitalsData.replacedPrevious
-        ? " (replaced previous visit vitals in-place)"
+        ? " (updated previous visit vitals in-place)"
         : "";
+
       setFeedback(
-        isAcceptForward
-          ? `Vital signs saved for ${targetAppt.patient.name} (BP ${vitalsData.vitals.bp} mmHg, ${formatWeightDisplay(vitalsData.vitals.weightKg)})${replaceNote} & ${targetAppt.appointmentNumber} forwarded to doctor.`
-          : `Vital signs saved for ${targetAppt.patient.name} (BP ${vitalsData.vitals.bp} mmHg, ${formatWeightDisplay(vitalsData.vitals.weightKg)})${replaceNote} — synced live to doctor.`
+        summaryParts.length > 0
+          ? `Vital signs saved for ${targetAppt.patient.name} (${summaryParts.join(", ")})${replaceNote} — synced live to doctor.`
+          : `Vital signs cleared for ${targetAppt.patient.name}.`
       );
-      setVitalsModal(null);
+      setVitalsTarget(null);
       void fetchLatestQueue();
       router.refresh();
     } catch {
@@ -600,12 +519,78 @@ export function AppointmentQueue({
     }
   }
 
+  async function handleSaveReason(
+    event: React.FormEvent<HTMLFormElement>
+  ): Promise<void> {
+    event.preventDefault();
+    if (!reasonTarget) return;
+
+    const trimmedReason = reasonDraft.trim();
+
+    setReasonError(null);
+    setError(null);
+    setFeedback(null);
+    setRecentWalkInId(null);
+    setReasonSubmitting(true);
+
+    const targetAppt = reasonTarget;
+
+    try {
+      const res = await fetch(
+        `/api/receptionist/appointments/${targetAppt.id}/vitals`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reason: trimmedReason === "" ? null : trimmedReason,
+          }),
+        }
+      );
+
+      const data = (await res.json()) as SaveVitalsResult & {
+        error?: string;
+      };
+
+      if (!res.ok) {
+        setReasonError(
+          data.error ?? "Unable to save visiting reason. Please try again."
+        );
+        return;
+      }
+
+      setAppointments((prev) =>
+        prev.map((a) =>
+          a.id === targetAppt.id
+            ? {
+                ...a,
+                reason: data.reason,
+              }
+            : a
+        )
+      );
+
+      setFeedback(
+        data.reason
+          ? `Visiting reason saved for ${targetAppt.patient.name} — synced live to doctor.`
+          : `Visiting reason cleared for ${targetAppt.patient.name}.`
+      );
+      setReasonTarget(null);
+      void fetchLatestQueue();
+      router.refresh();
+    } catch {
+      setReasonError("Network error while saving visiting reason.");
+    } finally {
+      setReasonSubmitting(false);
+    }
+  }
+
   async function handleStatusAction(
     appointmentId: string,
     nextStatus: "ACCEPTED" | "REJECTED"
   ): Promise<void> {
     setError(null);
     setFeedback(null);
+    setRecentWalkInId(null);
     setBusyId(appointmentId);
 
     try {
@@ -766,20 +751,32 @@ export function AppointmentQueue({
                       const matched = appointments.find(
                         (a) => a.id === alert.appointmentId
                       );
-                      if (!matched || matched.vitals.recordedForThisVisit) {
+                      if (!matched) {
                         return null;
                       }
+                      const hasVitals =
+                        matched.vitals.recordedForThisVisit &&
+                        hasAnyVitals(matched.vitals);
+                      const hasReason = Boolean(matched.reason?.trim());
                       return (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openVitalsDialog(matched, "queue_forward")
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/50 bg-amber-50 px-3.5 py-1.5 text-xs font-bold text-amber-900 shadow-xs transition-colors hover:bg-amber-100"
-                        >
-                          <Activity className="size-3.5 text-amber-700" />
-                          Add Vital Signs
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openVitalsDialog(matched)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300/90 bg-white/90 px-3 py-1.5 text-xs font-bold text-[#1E293B] shadow-xs transition-colors hover:border-[#00685F]/50 hover:bg-white hover:text-[#003732]"
+                          >
+                            <Activity className="size-3.5 text-[#00685F]" />
+                            {hasVitals ? "Edit Vitals" : "Add Vitals"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openReasonDialog(matched)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300/90 bg-white/90 px-3 py-1.5 text-xs font-bold text-[#1E293B] shadow-xs transition-colors hover:border-[#00685F]/50 hover:bg-white hover:text-[#003732]"
+                          >
+                            <FileText className="size-3.5 text-[#00685F]" />
+                            {hasReason ? "Edit Reason" : "Add Reason"}
+                          </button>
+                        </>
                       );
                     })()}
                     <button
@@ -866,20 +863,25 @@ export function AppointmentQueue({
                     )}
                   </div>
 
-                  {/* Vital Signs Status & Action Bar on #1 CALL NOW Card */}
-                  {group.current.vitals.recordedForThisVisit ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7DFC6] bg-white/85 px-3.5 py-2">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  {/* Recorded Vital Signs Strip on #1 CALL NOW (shown only when recorded) */}
+                  {group.current.vitals.recordedForThisVisit &&
+                    hasAnyVitals(group.current.vitals) && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[#A7DFC6] bg-white/85 px-3.5 py-2 text-xs">
                         <span className="inline-flex items-center gap-1 font-extrabold tracking-wide text-[#135D41] uppercase">
                           <Activity className="size-3.5 text-[#1E7A56]" />
                           Vitals:
                         </span>
-                        <span className="font-mono font-bold text-[#0F172A]">
-                          BP {group.current.vitals.bp} mmHg
-                        </span>
-                        <span className="font-mono font-bold text-[#0F172A]">
-                          Wt {formatWeightDisplay(group.current.vitals.weightKg)}
-                        </span>
+                        {group.current.vitals.bp && (
+                          <span className="font-mono font-bold text-[#0F172A]">
+                            BP {group.current.vitals.bp} mmHg
+                          </span>
+                        )}
+                        {group.current.vitals.weightKg !== null && (
+                          <span className="font-mono font-bold text-[#0F172A]">
+                            Wt{" "}
+                            {formatWeightDisplay(group.current.vitals.weightKg)}
+                          </span>
+                        )}
                         {group.current.vitals.pulse !== null && (
                           <span className="font-mono font-semibold text-[#334155]">
                             Pulse {group.current.vitals.pulse} BPM
@@ -891,32 +893,51 @@ export function AppointmentQueue({
                           </span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openVitalsDialog(group.current, "manual")}
-                        className="rounded-full border border-[#1E7A56]/35 bg-[#E8F8F0] px-2.5 py-1 text-[11px] font-bold text-[#135D41] transition-colors hover:bg-[#D4F3E4]"
-                      >
-                        Update Vitals
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/60 bg-amber-50/95 px-3.5 py-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900">
-                        <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
-                        Vital Signs Pending · Record BP &amp; Weight
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openVitalsDialog(group.current, "queue_forward")
-                        }
-                        className="inline-flex items-center gap-1 rounded-full bg-amber-600 px-3 py-1 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
-                      >
-                        <Activity className="size-3" />
-                        Add Vital Signs
-                      </button>
-                    </div>
-                  )}
+                    )}
+
+                  {/* Normal-colored Optional Pre-Visit Notice with BOTH Vitals & Reason Buttons */}
+                  {(() => {
+                    const currentHasVitals =
+                      group.current.vitals.recordedForThisVisit &&
+                      hasAnyVitals(group.current.vitals);
+                    const currentHasReason = Boolean(
+                      group.current.reason?.trim()
+                    );
+                    const noticeText =
+                      !currentHasVitals && !currentHasReason
+                        ? "Vital signs & visiting reason (Optional)"
+                        : !currentHasVitals
+                          ? "Vital signs not added yet (Optional)"
+                          : !currentHasReason
+                            ? "Visiting reason not added yet (Optional)"
+                            : "Pre-consultation details recorded";
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white/85 px-3.5 py-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#334155]">
+                          <Info className="size-3.5 shrink-0 text-[#00685F]" />
+                          {noticeText}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openVitalsDialog(group.current)}
+                            className="inline-flex items-center gap-1 rounded-full border border-slate-300/90 bg-white px-3 py-1 text-[11px] font-bold text-[#1E293B] shadow-2xs transition-colors hover:border-[#00685F]/50 hover:bg-[#E6F4F1]/70 hover:text-[#003732]"
+                          >
+                            <Activity className="size-3 text-[#00685F]" />
+                            {currentHasVitals ? "Edit Vitals" : "Add Vitals"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openReasonDialog(group.current)}
+                            className="inline-flex items-center gap-1 rounded-full border border-slate-300/90 bg-white px-3 py-1 text-[11px] font-bold text-[#1E293B] shadow-2xs transition-colors hover:border-[#00685F]/50 hover:bg-[#E6F4F1]/70 hover:text-[#003732]"
+                          >
+                            <FileText className="size-3 text-[#00685F]" />
+                            {currentHasReason ? "Edit Reason" : "Add Reason"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* #2 Up Next in Waiting Area */}
@@ -938,20 +959,27 @@ export function AppointmentQueue({
                         </p>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => openVitalsDialog(group.upNext!, "manual")}
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                          group.upNext.vitals.recordedForThisVisit
-                            ? "border-[#1E7A56]/35 bg-[#E8F8F0] text-[#135D41] hover:bg-[#D4F3E4]"
-                            : "border-amber-400/60 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                        }`}
+                        onClick={() => openVitalsDialog(group.upNext!)}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-300/90 bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#1E293B] transition-colors hover:border-[#00685F]/50 hover:bg-[#E6F4F1]/70 hover:text-[#003732]"
                       >
-                        <Activity className="size-3" />
-                        {group.upNext.vitals.recordedForThisVisit
-                          ? `BP ${group.upNext.vitals.bp} · Edit`
+                        <Activity className="size-3 text-[#00685F]" />
+                        {group.upNext.vitals.recordedForThisVisit &&
+                        hasAnyVitals(group.upNext.vitals)
+                          ? "Edit Vitals"
                           : "Add Vitals"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openReasonDialog(group.upNext!)}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-300/90 bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#1E293B] transition-colors hover:border-[#00685F]/50 hover:bg-[#E6F4F1]/70 hover:text-[#003732]"
+                      >
+                        <FileText className="size-3 text-[#00685F]" />
+                        {group.upNext.reason?.trim()
+                          ? "Edit Reason"
+                          : "Add Reason"}
                       </button>
                       {group.totalInQueue > 2 && (
                         <span className="rounded-full bg-white/70 px-3 py-1 font-mono text-xs font-bold text-[#475569]">
@@ -1022,9 +1050,42 @@ export function AppointmentQueue({
           )}
 
           {feedback && (
-            <div className="flex items-start gap-2 rounded-2xl border border-[#00685F]/35 bg-[#E6F4F1]/85 px-4 py-3 text-xs font-bold text-[#003732]">
-              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#00685F]" />
-              <span>{feedback}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#00685F]/35 bg-[#E6F4F1]/85 px-4 py-3 text-xs font-bold text-[#003732]">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#00685F]" />
+                <span>{feedback}</span>
+              </div>
+              {recentWalkInId &&
+                (() => {
+                  const walkInAppt = appointments.find(
+                    (a) => a.id === recentWalkInId
+                  );
+                  if (!walkInAppt) return null;
+                  const hasVitals =
+                    walkInAppt.vitals.recordedForThisVisit &&
+                    hasAnyVitals(walkInAppt.vitals);
+                  const hasReason = Boolean(walkInAppt.reason?.trim());
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openVitalsDialog(walkInAppt)}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-300/90 bg-white/95 px-3 py-1 text-[11px] font-bold text-[#1E293B] transition-colors hover:border-[#00685F]/50 hover:text-[#003732]"
+                      >
+                        <Activity className="size-3 text-[#00685F]" />
+                        {hasVitals ? "Edit Vitals" : "Add Vitals"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openReasonDialog(walkInAppt)}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-300/90 bg-white/95 px-3 py-1 text-[11px] font-bold text-[#1E293B] transition-colors hover:border-[#00685F]/50 hover:text-[#003732]"
+                      >
+                        <FileText className="size-3 text-[#00685F]" />
+                        {hasReason ? "Edit Reason" : "Add Reason"}
+                      </button>
+                    </div>
+                  );
+                })()}
             </div>
           )}
 
@@ -1186,6 +1247,16 @@ export function AppointmentQueue({
                 Boolean(appt.patient.allergies) &&
                 appt.patient.allergies!.toLowerCase() !== "none reported" &&
                 appt.patient.allergies!.toLowerCase() !== "none";
+              const hasRecordedVisitVitals =
+                appt.type === "DOCTOR" &&
+                appt.vitals.recordedForThisVisit &&
+                hasAnyVitals(appt.vitals);
+              const hasVisitingReason = Boolean(
+                appt.reason && appt.reason.trim()
+              );
+              const canEditPreVisitDetails =
+                appt.type === "DOCTOR" &&
+                (appt.status === "PENDING" || appt.status === "ACCEPTED");
 
               return (
                 <article
@@ -1230,8 +1301,8 @@ export function AppointmentQueue({
                               #{queuePos} WAITING
                             </span>
                           ) : appt.status === "PENDING" ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/60 bg-amber-50/90 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-amber-900 uppercase">
-                              <span className="size-1.5 rounded-full bg-amber-500" />
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300/90 bg-white/90 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#334155] uppercase">
+                              <span className="size-1.5 rounded-full bg-[#00685F]" />
                               PENDING
                             </span>
                           ) : appt.status === "COMPLETED" ? (
@@ -1268,13 +1339,9 @@ export function AppointmentQueue({
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => {
-                              if (appt.type === "DOCTOR") {
-                                openVitalsDialog(appt, "accept_and_forward");
-                              } else {
-                                void handleStatusAction(appt.id, "ACCEPTED");
-                              }
-                            }}
+                            onClick={() =>
+                              void handleStatusAction(appt.id, "ACCEPTED")
+                            }
                             className="glass-btn-primary h-8 px-3.5 text-xs"
                           >
                             {isBusy ? (
@@ -1298,6 +1365,29 @@ export function AppointmentQueue({
                         </>
                       )}
 
+                      {canEditPreVisitDetails && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openVitalsDialog(appt)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-300/90 bg-white/90 px-3 text-xs font-bold text-[#1E293B] transition-colors hover:border-[#00685F]/50 hover:bg-[#E6F4F1]/70 hover:text-[#003732]"
+                          >
+                            <Activity className="size-3.5 text-[#00685F]" />
+                            {hasRecordedVisitVitals
+                              ? "Edit Vitals"
+                              : "Add Vitals"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openReasonDialog(appt)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-300/90 bg-white/90 px-3 text-xs font-bold text-[#1E293B] transition-colors hover:border-[#00685F]/50 hover:bg-[#E6F4F1]/70 hover:text-[#003732]"
+                          >
+                            <FileText className="size-3.5 text-[#00685F]" />
+                            {hasVisitingReason ? "Edit Reason" : "Add Reason"}
+                          </button>
+                        </>
+                      )}
+
                       <Link
                         href={`/receptionist/patients/${appt.patient.id}`}
                         className="inline-flex shrink-0 items-center justify-center rounded-full border border-[#C7DAFA] bg-[#DFE9FC] px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] transition-colors hover:bg-[#D0E0FC]"
@@ -1307,100 +1397,60 @@ export function AppointmentQueue({
                     </div>
                   </div>
 
-                  {/* Row 2: Compact Soft Mint-Green VITAL SIGNS Bar (Matches Reference) */}
-                  {appt.type === "DOCTOR" ? (
-                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-xl border border-[#A7DFC6] bg-[#E8F8F0]/90 px-3.5 py-1.5 backdrop-blur-sm">
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-[#1E293B] uppercase">
-                          <Activity className="size-3.5 text-[#1E7A56]" />
-                          VITAL SIGNS:
-                        </span>
+                  {/* Row 2: Green VITAL SIGNS Bar (shown ONLY after receptionist adds vitals) or BED BOOKING Bar */}
+                  {hasRecordedVisitVitals ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-[#A7DFC6] bg-[#E8F8F0]/90 px-3.5 py-1.5 backdrop-blur-sm">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-[#1E293B] uppercase">
+                        <Activity className="size-3.5 text-[#1E7A56]" />
+                        VITAL SIGNS:
+                      </span>
 
+                      {appt.vitals.bp && (
                         <div className="inline-flex items-center gap-1.5">
                           <span className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
                             BP
                           </span>
-                          <span
-                            className={`rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${
-                              appt.vitals.bp
-                                ? "border-[#1E7A56]/60 bg-white/90 text-[#135D41]"
-                                : "border-amber-400/70 bg-amber-50/90 text-amber-800"
-                            }`}
-                          >
-                            {appt.vitals.bp
-                              ? `${appt.vitals.bp} MMHG`
-                              : "Pending"}
+                          <span className="rounded-full border border-[#1E7A56]/60 bg-white/90 px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-[#135D41]">
+                            {appt.vitals.bp} MMHG
                           </span>
                         </div>
+                      )}
 
+                      {appt.vitals.pulse !== null && (
                         <div className="inline-flex items-center gap-1.5">
                           <span className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
                             PULSE
                           </span>
                           <span className="rounded-full border border-[#1E7A56]/60 bg-white/90 px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-[#135D41]">
-                            {appt.vitals.pulse !== null
-                              ? `${appt.vitals.pulse} BPM`
-                              : "—"}
+                            {appt.vitals.pulse} BPM
                           </span>
                         </div>
+                      )}
 
+                      {appt.vitals.weightKg !== null && (
                         <div className="inline-flex items-center gap-1.5">
                           <span className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
                             WEIGHT
                           </span>
-                          <span
-                            className={`rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${
-                              appt.vitals.weightKg !== null
-                                ? "border-[#1E7A56]/60 bg-white/90 text-[#135D41]"
-                                : "border-amber-400/70 bg-amber-50/90 text-amber-800"
-                            }`}
-                          >
-                            {appt.vitals.weightKg !== null
-                              ? formatWeightDisplay(appt.vitals.weightKg)
-                              : "Pending"}
+                          <span className="rounded-full border border-[#1E7A56]/60 bg-white/90 px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-[#135D41]">
+                            {formatWeightDisplay(appt.vitals.weightKg)}
                           </span>
                         </div>
+                      )}
 
+                      {appt.vitals.sugar !== null && (
                         <div className="inline-flex items-center gap-1.5">
                           <span className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
                             SUGAR
                           </span>
                           <span className="rounded-full border border-[#1E7A56]/60 bg-white/90 px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-[#135D41]">
-                            {appt.vitals.sugar !== null
-                              ? `${appt.vitals.sugar} mg/dL`
-                              : "—"}
+                            {appt.vitals.sugar} mg/dL
                           </span>
                         </div>
-                      </div>
-
-                      {(appt.status === "ACCEPTED" ||
-                        appt.status === "PENDING") &&
-                        (appt.vitals.recordedForThisVisit ? (
-                          <button
-                            type="button"
-                            onClick={() => openVitalsDialog(appt, "manual")}
-                            className="rounded-full border border-[#1E7A56]/40 bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-[#135D41] transition-colors hover:bg-white"
-                          >
-                            Update Vitals
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openVitalsDialog(
-                                appt,
-                                isPending ? "accept_and_forward" : "manual"
-                              )
-                            }
-                            className="rounded-full border border-amber-400/70 bg-amber-50/95 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 transition-colors hover:bg-amber-100"
-                          >
-                            {hasAnyVitals(appt.vitals)
-                              ? "Previous visit vitals · Add fresh update"
-                              : "Add Vital Signs"}
-                          </button>
-                        ))}
+                      )}
                     </div>
                   ) : (
+                    appt.type === "BED" &&
                     appt.bed && (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-[#A7DFC6] bg-[#E8F8F0]/90 px-3.5 py-1.5 backdrop-blur-sm">
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-[#1E293B] uppercase">
@@ -1465,18 +1515,17 @@ export function AppointmentQueue({
                     </div>
                   </div>
 
-                  {/* Row 4: Compact Soft Blush-Pink Complaints / Reason for Visit Strip */}
-                  <div className="flex flex-wrap items-baseline gap-2 rounded-xl border border-[#F3B8C8] bg-[#FCEBF0]/90 px-3.5 py-1.5 backdrop-blur-sm">
-                    <span className="text-[11px] font-extrabold tracking-wider text-[#334155] uppercase">
-                      COMPLAINTS / REASON FOR VISIT:
-                    </span>
-                    <span className="text-sm font-bold text-[#1E293B]">
-                      {appt.reason ||
-                        (appt.isWalkIn
-                          ? "Pending — enter with Vital Signs"
-                          : "Not specified")}
-                    </span>
-                  </div>
+                  {/* Row 4: Red/Blush Complaints / Reason Strip (shown ONLY when a reason has been added) */}
+                  {hasVisitingReason && (
+                    <div className="flex flex-wrap items-baseline gap-2 rounded-xl border border-[#F3B8C8] bg-[#FCEBF0]/90 px-3.5 py-1.5 backdrop-blur-sm">
+                      <span className="text-[11px] font-extrabold tracking-wider text-[#334155] uppercase">
+                        COMPLAINTS / REASON FOR VISIT:
+                      </span>
+                      <span className="text-sm font-bold text-[#1E293B]">
+                        {appt.reason}
+                      </span>
+                    </div>
+                  )}
                 </article>
               );
             })}
@@ -1617,8 +1666,8 @@ export function AppointmentQueue({
             </label>
 
             <p className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-[11px] font-medium text-[#475569]">
-              Vital signs and visiting reason will be requested together in the
-              next step.
+              Vital signs and visiting reason are optional — you can add either
+              one individually anytime from the queue.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-2">
@@ -1651,103 +1700,65 @@ export function AppointmentQueue({
         </DialogContent>
       </Dialog>
 
-      {/* Patient Vital Signs Warning Popup Dialog */}
+      {/* Optional Patient Vital Signs Dialog */}
       <Dialog
-        open={vitalsModal !== null}
+        open={vitalsTarget !== null}
         onOpenChange={(open) => {
           if (!open && !vitalsSubmitting) {
-            setVitalsModal(null);
+            setVitalsTarget(null);
             setVitalsError(null);
           }
         }}
       >
         <DialogContent className="rounded-3xl border border-white/85 bg-white/95 p-6 shadow-2xl shadow-[#00685F]/15 backdrop-blur-2xl sm:max-w-lg">
-          {vitalsModal && (
+          {vitalsTarget && (
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2 font-sans text-xl font-extrabold tracking-tight text-[#0F172A]">
-                  <span className="flex size-8 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                  <span className="flex size-8 items-center justify-center rounded-full bg-[#E6F4F1] text-[#00685F]">
                     <Activity className="size-4" />
                   </span>
-                  {vitalsModal.appointment.isWalkIn
-                    ? vitalsModal.mode === "manual" &&
-                      vitalsModal.appointment.vitals.recordedForThisVisit
-                      ? "Update Vital Signs & Visiting Reason"
-                      : "Record Vital Signs & Visiting Reason"
-                    : vitalsModal.mode === "manual" &&
-                        vitalsModal.appointment.vitals.recordedForThisVisit
-                      ? "Update Patient Vital Signs"
-                      : "Record Patient Vital Signs"}
+                  {vitalsTarget.vitals.recordedForThisVisit &&
+                  hasAnyVitals(vitalsTarget.vitals)
+                    ? "Edit Patient Vital Signs"
+                    : "Add Patient Vital Signs"}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-[#475569]">
                   Patient:{" "}
                   <strong className="text-[#0F172A]">
-                    {vitalsModal.appointment.patient.name}
+                    {vitalsTarget.patient.name}
                   </strong>{" "}
                   (
                   <span className="font-mono font-semibold text-[#003732]">
-                    {vitalsModal.appointment.appointmentNumber}
+                    {vitalsTarget.appointmentNumber}
                   </span>
                   )
-                  {vitalsModal.appointment.doctor
-                    ? ` · ${vitalsModal.appointment.doctor.name}`
-                    : ""}
+                  {vitalsTarget.doctor ? ` · ${vitalsTarget.doctor.name}` : ""}
                 </DialogDescription>
               </DialogHeader>
 
-              {/* Prominent Warning Banner when Forwarding Patient to Doctor */}
-              <div className="flex items-start gap-2.5 rounded-2xl border border-amber-400/70 bg-amber-50/95 px-4 py-3 text-xs text-amber-950">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              {/* Normal-colored Optional Info Banner */}
+              <div className="flex items-start gap-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/90 px-4 py-3 text-xs text-[#334155]">
+                <Info className="mt-0.5 size-4 shrink-0 text-[#00685F]" />
                 <div className="space-y-0.5 leading-relaxed">
-                  <p className="font-extrabold">
-                    {vitalsModal.mode === "accept_and_forward"
-                      ? "Warning: Add Vital Signs Before Forwarding to Doctor"
-                      : vitalsModal.mode === "queue_forward"
-                        ? vitalsModal.appointment.isWalkIn
-                          ? "Warning: Walk-In Patient #1 — Record Vital Signs & Visiting Reason"
-                          : "Warning: Patient Forwarded to #1 Call Now — Record Vital Signs"
-                        : vitalsModal.mode === "walkin_forward"
-                          ? "Warning: Walk-In Added to Queue — Add Vital Signs & Visiting Reason Now"
-                          : vitalsModal.appointment.isWalkIn
-                            ? "Vital Signs & Visiting Reason Sync Live to Doctor & Final Medical Report"
-                            : "Vital Signs Sync Live to Doctor & Final Medical Report"}
+                  <p className="font-bold text-[#0F172A]">
+                    All vital signs are optional
                   </p>
-                  <p className="text-amber-900/90">
-                    {vitalsModal.appointment.isWalkIn ? (
-                      <>
-                        <strong>BP</strong>, <strong>Weight</strong>, and{" "}
-                        <strong>Visiting Reason</strong> are mandatory for
-                        walk-in patients. <strong>Pulse</strong> and{" "}
-                        <strong>Sugar</strong> are optional.
-                      </>
-                    ) : (
-                      <>
-                        <strong>BP</strong> and <strong>Weight</strong> are
-                        mandatory. <strong>Pulse</strong> and{" "}
-                        <strong>Sugar</strong> are optional — leave blank if not
-                        measured.
-                      </>
-                    )}
+                  <p className="text-[#475569]">
+                    Enter whichever readings you have measured (BP, Weight,
+                    Pulse, or Sugar) — saved values sync live to the doctor and
+                    appear in the queue.
                   </p>
                 </div>
               </div>
 
               {/* Revisit Replacement Notice (Single-row replace, never duplicate) */}
-              {vitalsModal.appointment.vitals.bp !== null &&
-                !vitalsModal.appointment.vitals.recordedForThisVisit && (
+              {hasAnyVitals(vitalsTarget.vitals) &&
+                !vitalsTarget.vitals.recordedForThisVisit && (
                   <div className="rounded-2xl border border-[#0284C7]/30 bg-[#E7F2FF]/80 px-4 py-2.5 text-[11px] font-medium text-[#00476E]">
                     <strong>Revisit detected:</strong> Saving fresh vital signs
-                    will replace this patient&apos;s previous visit reading (BP{" "}
-                    <span className="font-mono font-bold">
-                      {vitalsModal.appointment.vitals.bp}
-                    </span>
-                    , Wt{" "}
-                    <span className="font-mono font-bold">
-                      {formatWeightDisplay(
-                        vitalsModal.appointment.vitals.weightKg
-                      )}
-                    </span>
-                    ) in-place — no duplicate row is created.
+                    will replace this patient&apos;s previous visit readings
+                    in-place — no duplicate row is created.
                   </div>
                 )}
 
@@ -1763,12 +1774,14 @@ export function AppointmentQueue({
 
               <form onSubmit={handleSaveVitals} className="space-y-4">
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                  {/* BP — Mandatory */}
+                  {/* BP — Optional */}
                   <label className="flex flex-col gap-1.5">
                     <span className="flex items-center justify-between text-xs font-bold text-[#0F172A]">
                       <span>
                         BP (Blood Pressure){" "}
-                        <span className="text-[#E11D48]">*</span>
+                        <span className="font-normal text-[#64748B]">
+                          (Optional)
+                        </span>
                       </span>
                       <span className="font-mono text-[10px] font-semibold text-[#64748B]">
                         mmHg
@@ -1777,7 +1790,6 @@ export function AppointmentQueue({
                     <input
                       id="vitals-bp"
                       type="text"
-                      required
                       autoFocus
                       placeholder="e.g. 120/80"
                       value={vitalBp}
@@ -1786,11 +1798,14 @@ export function AppointmentQueue({
                     />
                   </label>
 
-                  {/* Weight — Mandatory */}
+                  {/* Weight — Optional */}
                   <label className="flex flex-col gap-1.5">
                     <span className="flex items-center justify-between text-xs font-bold text-[#0F172A]">
                       <span>
-                        Weight <span className="text-[#E11D48]">*</span>
+                        Weight{" "}
+                        <span className="font-normal text-[#64748B]">
+                          (Optional)
+                        </span>
                       </span>
                       <span className="font-mono text-[10px] font-semibold text-[#64748B]">
                         kg
@@ -1799,7 +1814,6 @@ export function AppointmentQueue({
                     <input
                       id="vitals-weight"
                       type="number"
-                      required
                       min={0.5}
                       max={400}
                       step="0.1"
@@ -1863,38 +1877,17 @@ export function AppointmentQueue({
                   </label>
                 </div>
 
-                {/* Walk-In Only: Visiting Reason asked together with Vital Signs (Online patients unchanged) */}
-                {vitalsModal.appointment.isWalkIn && (
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-xs font-bold text-[#0F172A]">
-                      Visiting Reason / Complaints{" "}
-                      <span className="text-[#E11D48]">*</span>
-                    </span>
-                    <textarea
-                      id="vitals-walkin-reason"
-                      required
-                      rows={2}
-                      placeholder="e.g. High fever, chest discomfort, or follow-up consultation..."
-                      value={vitalReason}
-                      onChange={(e) => setVitalReason(e.target.value)}
-                      className="glass-input px-3.5 py-2.5 text-sm"
-                    />
-                  </label>
-                )}
-
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
                     disabled={vitalsSubmitting}
                     onClick={() => {
-                      setVitalsModal(null);
+                      setVitalsTarget(null);
                       setVitalsError(null);
                     }}
                     className="glass-btn-secondary h-10 px-5 text-xs"
                   >
-                    {vitalsModal.mode === "accept_and_forward"
-                      ? "Cancel"
-                      : "Remind Later"}
+                    Cancel
                   </button>
                   <button
                     type="submit"
@@ -1909,11 +1902,123 @@ export function AppointmentQueue({
                     ) : (
                       <>
                         <Activity className="size-3.5" />
-                        {vitalsModal.mode === "accept_and_forward"
-                          ? "Save Vitals & Forward to Doctor"
-                          : vitalsModal.mode === "queue_forward"
-                            ? "Save Vital Signs & Send In"
-                            : "Save Vital Signs"}
+                        Save Vital Signs
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Optional Visiting Reason / Complaints Dialog */}
+      <Dialog
+        open={reasonTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !reasonSubmitting) {
+            setReasonTarget(null);
+            setReasonError(null);
+          }
+        }}
+      >
+        <DialogContent className="rounded-3xl border border-white/85 bg-white/95 p-6 shadow-2xl shadow-[#00685F]/15 backdrop-blur-2xl sm:max-w-lg">
+          {reasonTarget && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 font-sans text-xl font-extrabold tracking-tight text-[#0F172A]">
+                  <span className="flex size-8 items-center justify-center rounded-full bg-[#E6F4F1] text-[#00685F]">
+                    <FileText className="size-4" />
+                  </span>
+                  {reasonTarget.reason?.trim()
+                    ? "Edit Visiting Reason"
+                    : "Add Visiting Reason"}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-[#475569]">
+                  Patient:{" "}
+                  <strong className="text-[#0F172A]">
+                    {reasonTarget.patient.name}
+                  </strong>{" "}
+                  (
+                  <span className="font-mono font-semibold text-[#003732]">
+                    {reasonTarget.appointmentNumber}
+                  </span>
+                  )
+                  {reasonTarget.doctor ? ` · ${reasonTarget.doctor.name}` : ""}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="flex items-start gap-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/90 px-4 py-3 text-xs text-[#334155]">
+                <Info className="mt-0.5 size-4 shrink-0 text-[#00685F]" />
+                <div className="space-y-0.5 leading-relaxed">
+                  <p className="font-bold text-[#0F172A]">
+                    Visiting reason is optional
+                  </p>
+                  <p className="text-[#475569]">
+                    Add the patient&apos;s main complaint or reason for visiting
+                    — once saved, it displays in the queue and syncs live to the
+                    doctor.
+                  </p>
+                </div>
+              </div>
+
+              {reasonError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-2xl border border-[#E11D48]/35 bg-[#FFE4E6]/85 px-3.5 py-2.5 text-xs font-bold text-[#881337]"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0 text-[#E11D48]" />
+                  <span>{reasonError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSaveReason} className="space-y-4">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-[#0F172A]">
+                    Visiting Reason / Complaints{" "}
+                    <span className="font-normal text-[#64748B]">
+                      (Optional)
+                    </span>
+                  </span>
+                  <textarea
+                    id="appointment-reason-input"
+                    autoFocus
+                    rows={3}
+                    maxLength={300}
+                    placeholder="e.g. High fever, chest discomfort, or follow-up consultation..."
+                    value={reasonDraft}
+                    onChange={(e) => setReasonDraft(e.target.value)}
+                    className="glass-input px-3.5 py-2.5 text-sm"
+                  />
+                </label>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={reasonSubmitting}
+                    onClick={() => {
+                      setReasonTarget(null);
+                      setReasonError(null);
+                    }}
+                    className="glass-btn-secondary h-10 px-5 text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={reasonSubmitting}
+                    className="glass-btn-primary h-10 px-6 text-xs"
+                  >
+                    {reasonSubmitting ? (
+                      <>
+                        <Loader2 className="size-3.5 animate-spin" />
+                        Saving Reason...
+                      </>
+                    ) : (
+                      <>
+                        <FileText className="size-3.5" />
+                        Save Reason
                       </>
                     )}
                   </button>

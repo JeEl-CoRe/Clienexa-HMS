@@ -41,7 +41,7 @@ export async function PUT(
       {
         error:
           parsed.error.issues[0]?.message ??
-          "Invalid vital signs. BP and Weight are required.",
+          "Invalid vital signs or visiting reason.",
       },
       { status: 400 }
     );
