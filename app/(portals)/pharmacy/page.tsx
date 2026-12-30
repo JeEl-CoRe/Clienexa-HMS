@@ -17,15 +17,17 @@ async function PharmacyDashboardContent(): Promise<React.JSX.Element> {
     );
   }
 
-  const { prescriptions, summary } = await listPharmacyPrescriptions({
-    hospitalId: user.hospitalId,
-    view: "queue",
-  });
+  const { prescriptions, summary, defaultMedicinePrice } =
+    await listPharmacyPrescriptions({
+      hospitalId: user.hospitalId,
+      view: "queue",
+    });
 
   return (
     <DispenseQueue
       initialPrescriptions={prescriptions}
       initialSummary={summary}
+      initialDefaultMedicinePrice={defaultMedicinePrice}
       hospitalName={user.hospitalName ?? "Assigned Hospital"}
       pharmacistName={user.name}
     />

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
 import { dispensePrescriptionOrder } from "@/lib/services/pharmacy-prescriptions";
+import { dispenseOrderSchema } from "@/lib/validators/pharmacy";
 
 export async function PATCH(
   request: Request,
@@ -24,6 +25,34 @@ export async function PATCH(
     );
   }
 
+  let rawBody: unknown = {};
+  const contentType = request.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    try {
+      const text = await request.text();
+      if (text.trim().length > 0) {
+        rawBody = JSON.parse(text);
+      }
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
+  }
+
+  const parsed = dispenseOrderSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error:
+          parsed.error.issues[0]?.message ??
+          "Invalid pharmacy billing/payment data.",
+      },
+      { status: 400 }
+    );
+  }
+
   const { id } = await context.params;
 
   try {
@@ -31,6 +60,7 @@ export async function PATCH(
       prescriptionId: id,
       hospitalId: guard.user.hospitalId,
       pharmacistUserId: guard.user.id,
+      input: parsed.data,
     });
     return NextResponse.json(result, { status: 200 });
   } catch (error: unknown) {

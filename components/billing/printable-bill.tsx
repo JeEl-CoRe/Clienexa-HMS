@@ -343,7 +343,9 @@ export function PrintableBill({
                 {bill.payments.map((p) => (
                   <p key={p.id} className="font-mono text-[11px] text-neutral-800">
                     {fmtDate(p.paidAt)} · {p.mode}
-                    {p.isAdvance ? " (Advance)" : ""} · {formatInr(p.amount)}
+                    {p.isAdvance ? " (Advance)" : ""}
+                    {p.isPharmacyPayment ? " (Paid at Pharmacy)" : ""} ·{" "}
+                    {formatInr(p.amount)}
                     {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
                   </p>
                 ))}
@@ -423,6 +425,16 @@ export function PrintableBill({
                   {formatInr(bill.advancePaid)}
                 </td>
               </tr>
+              {bill.pharmacyPaid > 0 && (
+                <tr>
+                  <td className="border border-neutral-800 px-2 py-1">
+                    Paid at Pharmacy
+                  </td>
+                  <td className="border border-neutral-800 px-2 py-1 text-right font-mono">
+                    {formatInr(bill.pharmacyPaid)}
+                  </td>
+                </tr>
+              )}
               <tr>
                 <td className="border border-neutral-800 px-2 py-1">
                   Total Paid

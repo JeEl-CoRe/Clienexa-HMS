@@ -50,6 +50,10 @@ interface BillingWorkspaceProps {
   initialSettings: BillSettingsView;
 }
 
+const MANUAL_BILL_CATEGORIES = BILL_CATEGORY_ORDER.filter(
+  (c) => c.category !== "PHARMACY"
+);
+
 export function BillingWorkspace({
   initialAdmitted,
   initialOutpatients,
@@ -95,7 +99,6 @@ export function BillingWorkspace({
   const [newGstRate, setNewGstRate] = React.useState(
     String(initialSettings.testsGstRate)
   );
-  const [newIsOpdMed, setNewIsOpdMed] = React.useState(false);
 
   // Inline Edit Charge modal
   const [editingItem, setEditingItem] = React.useState<BillItemView | null>(
@@ -169,7 +172,6 @@ export function BillingWorkspace({
     const gst = resolveDefaultGstRate({
       category: cat,
       rate: defaultRate,
-      isOutpatientMedicine: cat === "PHARMACY" && (newIsOpdMed || Boolean(selectedBill?.isOutpatientSale)),
       config: settings,
     });
     setNewGstRate(String(gst));
@@ -229,12 +231,11 @@ export function BillingWorkspace({
       }
       setSelectedBill(json.bill);
       syncDiscountInputs(json.bill);
-      setNewCategory("PHARMACY");
-      setNewIsOpdMed(true);
-      setNewRate(String(settings.defaultMedicinePrice));
-      setNewGstRate(String(settings.outpatientMedicineGstDefaultRate));
+      setNewCategory("DOCTOR_FEE");
+      setNewRate(String(settings.defaultConsultationFee));
+      setNewGstRate(String(settings.consultationGstRate));
       setSuccessMsg(
-        `Retail / Outpatient bill ${json.bill.billNumber} created. Add medicines with 0% or 5% GST.`
+        `Outpatient (OPD) bill ${json.bill.billNumber} created. Any pharmacy orders dispatched for this patient sync automatically.`
       );
       await refreshDashboard();
     } catch {
@@ -325,7 +326,6 @@ export function BillingWorkspace({
             rate: Number(newRate),
             qty: Number(newQty),
             gstRate: Number(newGstRate),
-            isOutpatientMedicine: newCategory === "PHARMACY" && newIsOpdMed,
           }),
         }
       );
@@ -594,8 +594,9 @@ export function BillingWorkspace({
         <div>
           <h1 className="editorial-heading">Billing &amp; Discharge</h1>
           <p className="text-sm text-[#475569]">
-            Select an admitted patient to auto-load room, doctor, nursing, lab,
-            and pharmacy charges — or create a retail medicine bill.
+            Day 1 room, nursing, and doctor consultancy fees are added
+            immediately upon bed allotment, Day 2+ adds automatically each new
+            day, and pharmacy charges sync automatically on dispatch.
           </p>
         </div>
         {selectedBill && (
@@ -641,12 +642,12 @@ export function BillingWorkspace({
           <section className="glass-card space-y-3 p-4">
             <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#0F172A]">
               <BedDouble className="size-4 text-[#00685F]" />
-              Admitted Patients ({admitted.length})
+              Admitted &amp; Pending Bills ({admitted.length})
             </h2>
             {admitted.length === 0 ? (
               <p className="py-3 text-xs text-[#475569]">
-                No currently admitted patients. Admit a patient in{" "}
-                <strong>Bed Booking</strong> first.
+                No currently admitted patients or pending discharge bills. Allot
+                a bed in <strong>Bed Booking</strong> first.
               </p>
             ) : (
               <div className="space-y-2">
@@ -676,12 +677,20 @@ export function BillingWorkspace({
                       </div>
                       <p className="mt-0.5 text-[11px] text-[#475569]">
                         {adm.wardLabel} · {adm.bookingNumber}
+                        {adm.doctorName ? ` · ${adm.doctorName}` : ""}
                       </p>
-                      <p className="mt-0.5 font-mono text-[10px] text-[#00685F]">
-                        {adm.existingBillNumber
-                          ? `${adm.existingBillNumber} (${adm.existingBillStatus})`
-                          : "Click to open Provisional Bill"}
-                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        {adm.status === "DISCHARGED" && (
+                          <span className="rounded-full border border-amber-400/60 bg-amber-50 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-900">
+                            BED RELEASED · BILL PENDING
+                          </span>
+                        )}
+                        <span className="font-mono text-[10px] text-[#00685F]">
+                          {adm.existingBillNumber
+                            ? `${adm.existingBillNumber} (${adm.existingBillStatus})`
+                            : "Click to open Provisional Bill"}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
@@ -691,7 +700,7 @@ export function BillingWorkspace({
 
           <section className="glass-card space-y-2.5 p-4">
             <h2 className="text-sm font-extrabold text-[#0F172A]">
-              Outpatient / Retail Medicine Bill
+              Outpatient (OPD) Bill
             </h2>
             <select
               value={opdPatientId}
@@ -713,7 +722,7 @@ export function BillingWorkspace({
               className="glass-btn-secondary h-9 w-full text-xs"
             >
               <FilePlus2 className="size-3.5" />
-              New Retail / OPD Bill
+              New OPD Bill
             </button>
           </section>
 
@@ -869,7 +878,11 @@ export function BillingWorkspace({
                   </div>
                   <div className="glass-inset p-3">
                     <p className="text-[10px] font-bold text-[#475569] uppercase">
-                      Paid (Adv: {formatInr(selectedBill.advancePaid)})
+                      Paid (Adv: {formatInr(selectedBill.advancePaid)}
+                      {selectedBill.pharmacyPaid > 0
+                        ? ` · Pharm: ${formatInr(selectedBill.pharmacyPaid)}`
+                        : ""}
+                      )
                     </p>
                     <p className="font-mono text-lg font-extrabold text-[#00685F]">
                       {formatInr(selectedBill.paidAmount)}
@@ -884,6 +897,30 @@ export function BillingWorkspace({
                     </p>
                   </div>
                 </div>
+
+                {/* Pharmacy Total (View Only — 100% Auto-Credited to Paid) */}
+                {(selectedBill.pharmacySummary.totalBilled > 0 ||
+                  selectedBill.pharmacyPaid > 0) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00685F]/25 bg-[#E6F4F1]/55 px-4 py-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                      <span className="font-bold text-[#0F172A]">
+                        Pharmacy in Bill (View Only):{" "}
+                        <span className="font-mono">
+                          {formatInr(selectedBill.pharmacySummary.totalBilled)}
+                        </span>
+                      </span>
+                      <span className="font-bold text-[#00685F]">
+                        Auto-Added to Paid (Pharmacy):{" "}
+                        <span className="font-mono">
+                          {formatInr(selectedBill.pharmacySummary.paidAtPharmacy)}
+                        </span>
+                      </span>
+                    </div>
+                    <span className="rounded-full border border-[#00685F]/30 bg-white/85 px-2.5 py-0.5 text-[10px] font-bold text-[#003732]">
+                      Paid at Pharmacy · View Only (₹0 added to Balance Due)
+                    </span>
+                  </div>
+                )}
 
                 {/* Primary Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -988,7 +1025,14 @@ export function BillingWorkspace({
                             {item.code}
                           </td>
                           <td className="py-2 pr-2 font-medium text-[#0F172A]">
-                            {item.particulars}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>{item.particulars}</span>
+                              {item.category === "PHARMACY" && (
+                                <span className="rounded-full border border-[#00685F]/30 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
+                                  Paid at Pharmacy (View Only)
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2 pr-2 text-right font-mono">
                             {item.rate.toFixed(2)}
@@ -1004,21 +1048,31 @@ export function BillingWorkspace({
                           </td>
                           {!isLocked && (
                             <td className="py-2 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => startEditItem(item)}
-                                className="mr-2 font-bold text-[#00685F] hover:underline"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyAction === item.id}
-                                onClick={() => void handleDeleteItem(item.id)}
-                                className="inline-flex items-center text-[#E11D48] hover:opacity-75"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </button>
+                              {item.category === "PHARMACY" ? (
+                                <span className="font-mono text-[10px] font-semibold text-[#64748B]">
+                                  Auto · Pharmacy
+                                </span>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditItem(item)}
+                                    className="mr-2 font-bold text-[#00685F] hover:underline"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyAction === item.id}
+                                    onClick={() =>
+                                      void handleDeleteItem(item.id)
+                                    }
+                                    className="inline-flex items-center text-[#E11D48] hover:opacity-75"
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </button>
+                                </>
+                              )}
                             </td>
                           )}
                         </tr>
@@ -1042,7 +1096,7 @@ export function BillingWorkspace({
                       }
                       className="glass-input h-9 px-2 text-xs sm:col-span-3"
                     >
-                      {BILL_CATEGORY_ORDER.map((c) => (
+                      {MANUAL_BILL_CATEGORIES.map((c) => (
                         <option key={c.category} value={c.category}>
                           {c.shortLabel}
                         </option>
@@ -1094,26 +1148,11 @@ export function BillingWorkspace({
                     >
                       <Plus className="size-4" />
                     </button>
-                    {newCategory === "PHARMACY" && (
-                      <label className="flex items-center gap-2 text-[11px] font-bold text-[#003732] sm:col-span-12">
-                        <input
-                          type="checkbox"
-                          checked={newIsOpdMed}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setNewIsOpdMed(checked);
-                            setNewGstRate(
-                              String(
-                                checked
-                                  ? settings.outpatientMedicineGstDefaultRate
-                                  : settings.inpatientPharmacyGstRate
-                              )
-                            );
-                          }}
-                        />
-                        Outpatient / Retail medicine (default 5% or edit to 0%)
-                      </label>
-                    )}
+                    <p className="text-[11px] font-medium text-[#475569] sm:col-span-12">
+                      Pharmacy charges are added automatically when Hospital
+                      Pharmacy dispatches an order (manual pharmacy entry is
+                      disabled).
+                    </p>
                   </form>
                 )}
               </div>
@@ -1182,13 +1221,23 @@ export function BillingWorkspace({
                           key={p.id}
                           className="glass-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2"
                         >
-                          <span className="font-semibold text-[#0F172A]">
-                            {p.mode}
-                            {p.isAdvance ? " (Advance)" : ""} ·{" "}
-                            <span className="font-mono">
-                              {formatInr(p.amount)}
+                          <span className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0F172A]">
+                            <span>
+                              {p.mode}
+                              {p.isAdvance ? " (Advance)" : ""}
                             </span>
-                            {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
+                            {p.isPharmacyPayment && (
+                              <span className="rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
+                                Paid at Pharmacy
+                              </span>
+                            )}
+                            <span>
+                              ·{" "}
+                              <span className="font-mono">
+                                {formatInr(p.amount)}
+                              </span>
+                              {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
+                            </span>
                           </span>
                           <span className="font-mono text-[10px] text-[#475569]">
                             {new Date(p.paidAt).toLocaleString("en-IN")} ·{" "}

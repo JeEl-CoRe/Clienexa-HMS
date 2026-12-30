@@ -78,6 +78,8 @@ export const addBillItemSchema = z.object({
   qty: z.coerce.number().gt(0, "Quantity must be greater than 0").max(10000),
   gstRate: z.coerce.number().min(0).max(100).optional(),
   isOutpatientMedicine: z.boolean().optional().default(false),
+  alreadyPaidAtPharmacy: z.boolean().optional().default(false),
+  pharmacyPaymentMode: z.enum(PAYMENT_MODES).optional().default("CASH"),
 });
 
 export const updateBillItemSchema = z.object({

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   AlertTriangle,
+  BedDouble,
   Calendar,
   CheckCircle2,
   Clock,
@@ -18,9 +19,11 @@ import {
   Sparkles,
   Stethoscope,
   UserRound,
+  Wallet,
   X,
 } from "lucide-react";
 import { LiveSyncBadge } from "@/components/layout/live-sync-badge";
+import { formatInr, round2 } from "@/lib/billing/calculations";
 import { useLiveSync } from "@/lib/hooks/use-live-sync";
 import type {
   PharmacyPrescriptionRecord,
@@ -30,15 +33,37 @@ import type {
 interface DispenseQueueProps {
   initialPrescriptions: PharmacyPrescriptionRecord[];
   initialSummary: PharmacySummary;
+  initialDefaultMedicinePrice?: number;
   hospitalName: string;
   pharmacistName?: string;
 }
 
 type QueueTab = "ALL" | "READY" | "OUT_OF_STOCK";
+type PayStatusChoice = "PAID" | "PARTIAL" | "DUE";
+type PayModeChoice = "CASH" | "UPI" | "CARD";
+
+interface OrderBillingDraft {
+  paymentStatus: PayStatusChoice;
+  paidAmount: string;
+  paymentMode: PayModeChoice;
+  paymentRef: string;
+  orderTotalOverride: string;
+  unitPrices: Record<string, string>;
+}
+
+const DEFAULT_ORDER_DRAFT: OrderBillingDraft = {
+  paymentStatus: "PAID",
+  paidAmount: "",
+  paymentMode: "CASH",
+  paymentRef: "",
+  orderTotalOverride: "0",
+  unitPrices: {},
+};
 
 export function DispenseQueue({
   initialPrescriptions,
   initialSummary,
+  initialDefaultMedicinePrice = 120,
   hospitalName,
   pharmacistName,
 }: DispenseQueueProps): React.JSX.Element {
@@ -48,11 +73,84 @@ export function DispenseQueue({
   const [prescriptions, setPrescriptions] =
     React.useState<PharmacyPrescriptionRecord[]>(initialPrescriptions);
   const [summary, setSummary] = React.useState<PharmacySummary>(initialSummary);
+  const [defaultMedicinePrice, setDefaultMedicinePrice] = React.useState<number>(
+    initialDefaultMedicinePrice
+  );
   const [tab, setTab] = React.useState<QueueTab>("ALL");
   const [query, setQuery] = React.useState("");
   const [busyKey, setBusyKey] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<string | null>(null);
+  const [drafts, setDrafts] = React.useState<Record<string, OrderBillingDraft>>(
+    {}
+  );
+
+  function getDraft(rxId: string): OrderBillingDraft {
+    return drafts[rxId] ?? DEFAULT_ORDER_DRAFT;
+  }
+
+  function patchDraft(
+    rxId: string,
+    patch: Partial<OrderBillingDraft>
+  ): void {
+    setDrafts((prev) => ({
+      ...prev,
+      [rxId]: {
+        ...(prev[rxId] ?? DEFAULT_ORDER_DRAFT),
+        ...patch,
+      },
+    }));
+  }
+
+  function setItemUnitPrice(rxId: string, itemId: string, value: string): void {
+    setDrafts((prev) => {
+      const current = prev[rxId] ?? DEFAULT_ORDER_DRAFT;
+      return {
+        ...prev,
+        [rxId]: {
+          ...current,
+          unitPrices: {
+            ...current.unitPrices,
+            [itemId]: value,
+          },
+        },
+      };
+    });
+  }
+
+  function resolveUnitPrice(
+    rx: PharmacyPrescriptionRecord,
+    itemId: string,
+    storedPrice: number | null
+  ): number {
+    const raw = getDraft(rx.id).unitPrices[itemId];
+    if (raw !== undefined) {
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed >= 0 ? round2(parsed) : 0;
+    }
+    return storedPrice !== null ? round2(storedPrice) : defaultMedicinePrice;
+  }
+
+  function computeOrderTotal(rx: PharmacyPrescriptionRecord): number {
+    const inStockItems = rx.items.filter((i) => !i.isOutOfStock);
+    if (inStockItems.length === 0) {
+      if (rx.items.length === 0) {
+        const override = Number(getDraft(rx.id).orderTotalOverride);
+        return Number.isFinite(override) && override >= 0
+          ? round2(override)
+          : 0;
+      }
+      return 0;
+    }
+    return round2(
+      inStockItems.reduce(
+        (sum, item) =>
+          sum +
+          resolveUnitPrice(rx, item.id, item.unitPrice) * item.quantity,
+        0
+      )
+    );
+  }
 
   const syncQueue = React.useCallback(async (): Promise<void> => {
     const res = await fetch("/api/pharmacy/prescriptions?view=queue", {
@@ -62,9 +160,13 @@ export function DispenseQueue({
     const data = (await res.json()) as {
       prescriptions?: PharmacyPrescriptionRecord[];
       summary?: PharmacySummary;
+      defaultMedicinePrice?: number;
     };
     if (data.prescriptions) setPrescriptions(data.prescriptions);
     if (data.summary) setSummary(data.summary);
+    if (typeof data.defaultMedicinePrice === "number") {
+      setDefaultMedicinePrice(data.defaultMedicinePrice);
+    }
   }, []);
 
   const { isSyncing, lastSyncedAt, syncNow } = useLiveSync({
@@ -85,6 +187,7 @@ export function DispenseQueue({
       rx.prescribedBy.name,
       rx.diagnosis,
       rx.appointmentNumber ?? "",
+      rx.admittedBedLabel ?? "",
       ...rx.items.map((i) => i.medicineName),
     ]
       .join(" ")
@@ -135,19 +238,52 @@ export function DispenseQueue({
     }
   }
 
-  async function handleDispenseOrder(prescriptionId: string): Promise<void> {
+  async function handleDispenseOrder(
+    rx: PharmacyPrescriptionRecord
+  ): Promise<void> {
     setError(null);
     setFeedback(null);
-    setBusyKey(`dispense:${prescriptionId}`);
+    setBusyKey(`dispense:${rx.id}`);
+
+    const draft = getDraft(rx.id);
+    const orderTotal = computeOrderTotal(rx);
+    const itemUnitPrices = rx.items
+      .filter((i) => !i.isOutOfStock)
+      .map((item) => ({
+        itemId: item.id,
+        unitPrice: resolveUnitPrice(rx, item.id, item.unitPrice),
+      }));
+
+    const paidNum =
+      draft.paymentStatus === "PAID"
+        ? orderTotal
+        : draft.paymentStatus === "PARTIAL"
+          ? round2(Math.min(orderTotal, Math.max(0, Number(draft.paidAmount) || 0)))
+          : 0;
 
     try {
       const res = await fetch(
-        `/api/pharmacy/prescriptions/${prescriptionId}/dispense`,
-        { method: "PATCH" }
+        `/api/pharmacy/prescriptions/${rx.id}/dispense`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            itemUnitPrices,
+            ...(rx.items.length === 0 ? { orderTotalOverride: orderTotal } : {}),
+            paymentStatus: draft.paymentStatus,
+            paidAmount: paidNum,
+            paymentMode: draft.paymentMode,
+            paymentRef: draft.paymentRef,
+          }),
+        }
       );
       const data = (await res.json()) as {
         dispensedItemsCount?: number;
         notReceivedItemsCount?: number;
+        pharmacyBillAmount?: number;
+        pharmacyPaidAmount?: number;
+        pharmacyDueAmount?: number;
+        syncedToOpenBill?: boolean;
         error?: string;
       };
 
@@ -158,10 +294,18 @@ export function DispenseQueue({
 
       const notReceivedNote =
         (data.notReceivedItemsCount ?? 0) > 0
-          ? ` (${data.notReceivedItemsCount} out-of-stock medicine(s) marked Not Received for the patient)`
+          ? ` (${data.notReceivedItemsCount} out-of-stock marked Not Received)`
           : "";
+      const paymentNote =
+        (data.pharmacyBillAmount ?? 0) > 0
+          ? ` · ${formatInr(data.pharmacyBillAmount ?? 0)} paid at Pharmacy (added to Hospital Bill as Paid / view only)`
+          : "";
+      const billSyncNote = data.syncedToOpenBill
+        ? " · Auto-synced to open Inpatient Bill."
+        : "";
+
       setFeedback(
-        `Order dispensed: ${data.dispensedItemsCount ?? 0} medicine(s) given${notReceivedNote} — moved to Dispense History and synced live to Patient.`
+        `Order dispensed: ${data.dispensedItemsCount ?? 0} medicine(s) given${notReceivedNote}${paymentNote}${billSyncNote}`
       );
       await syncQueue();
       router.refresh();
@@ -256,7 +400,7 @@ export function DispenseQueue({
             <Search className="pointer-events-none absolute left-4 z-10 size-5 text-[#475569]" />
             <input
               type="search"
-              placeholder="Search patient, phone, doctor, token, or medicine..."
+              placeholder="Search patient, phone, doctor, bed, token, or medicine..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="h-12 w-full rounded-full border border-white/95 bg-white/85 pr-10 pl-12 text-sm font-medium text-[#0F172A] shadow-md shadow-[#00685F]/8 backdrop-blur-xl placeholder:text-[#64748B] transition-all focus:border-[#00685F]/60 focus:bg-white focus:ring-2 focus:ring-[#00685F]/20 focus:outline-none sm:h-[52px] sm:text-base"
@@ -392,6 +536,8 @@ export function DispenseQueue({
               const isOrderBusy = busyKey === `dispense:${rx.id}`;
               const inStockCount = rx.items.length - rx.outOfStockCount;
               const canDispense = busyKey === null;
+              const draft = getDraft(rx.id);
+              const orderTotal = computeOrderTotal(rx);
 
               return (
                 <article
@@ -410,6 +556,12 @@ export function DispenseQueue({
                         <h3 className="font-sans text-lg font-extrabold tracking-tight text-[#0F172A]">
                           {rx.patient.name}
                         </h3>
+                        {rx.isAdmitted && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/35 bg-[#E0F2FE]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#075985]">
+                            <BedDouble className="size-3" />
+                            ADMITTED · {rx.admittedBedLabel}
+                          </span>
+                        )}
                         {rx.hasOutOfStock ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[#E11D48]/35 bg-[#FFE4E6]/85 px-2.5 py-0.5 text-[11px] font-bold text-[#881337]">
                             <AlertTriangle className="size-3" />
@@ -483,25 +635,42 @@ export function DispenseQueue({
 
                   {/* Compact Unified Patient Medicine List Template */}
                   {rx.items.length === 0 ? (
-                    <div className="rounded-xl border border-white/80 bg-white/45 px-3.5 py-2.5 text-xs text-[#475569] sm:text-sm">
-                      Scanned prescription order (no digital medicine rows).
-                      Review the attached scan above and click{" "}
-                      <strong className="text-[#0F172A]">
-                        Dispense This Order
-                      </strong>{" "}
-                      when ready.
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/80 bg-white/45 px-3.5 py-2.5 text-xs text-[#475569] sm:text-sm">
+                      <span>
+                        Scanned prescription order (no digital medicine rows).
+                        Enter pharmacy bill amount if applicable.
+                      </span>
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0F172A]">
+                        <span>Order Total (₹):</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={draft.orderTotalOverride}
+                          onChange={(e) =>
+                            patchDraft(rx.id, {
+                              orderTotalOverride: e.target.value,
+                            })
+                          }
+                          className="glass-input h-8 w-28 px-2 font-mono text-xs"
+                        />
+                      </label>
                     </div>
                   ) : (
                     <div className="overflow-x-auto rounded-xl border border-white/80 bg-white/45">
                       <table className="w-full border-collapse text-left text-xs sm:text-sm">
                         <thead>
                           <tr className="border-b border-slate-200/70 bg-white/45 text-[10px] font-bold uppercase tracking-wider text-[#475569]">
-                            <th className="w-10 px-3 py-2">#</th>
+                            <th className="w-8 px-3 py-2">#</th>
                             <th className="px-3 py-2">Medicine &amp; Dosage</th>
                             <th className="px-3 py-2">
                               Frequency &amp; Duration
                             </th>
-                            <th className="w-16 px-3 py-2">Qty</th>
+                            <th className="w-14 px-3 py-2">Qty</th>
+                            <th className="w-24 px-3 py-2">Rate (₹)</th>
+                            <th className="w-24 px-3 py-2 text-right">
+                              Amount
+                            </th>
                             <th className="w-36 px-3 py-2 text-right">
                               Stock Status
                             </th>
@@ -510,6 +679,15 @@ export function DispenseQueue({
                         <tbody className="divide-y divide-slate-200/60">
                           {rx.items.map((item, idx) => {
                             const isStockBusy = busyKey === `stock:${item.id}`;
+                            const unitRate = resolveUnitPrice(
+                              rx,
+                              item.id,
+                              item.unitPrice
+                            );
+                            const lineTotal = item.isOutOfStock
+                              ? 0
+                              : round2(unitRate * item.quantity);
+
                             return (
                               <tr
                                 key={item.id}
@@ -548,6 +726,35 @@ export function DispenseQueue({
                                 </td>
                                 <td className="px-3 py-2.5 font-mono text-xs font-bold tabular-nums text-[#0F172A] sm:text-sm">
                                   {item.quantity}
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step="0.01"
+                                    disabled={item.isOutOfStock || busyKey !== null}
+                                    value={
+                                      draft.unitPrices[item.id] ??
+                                      String(
+                                        item.unitPrice !== null
+                                          ? item.unitPrice
+                                          : defaultMedicinePrice
+                                      )
+                                    }
+                                    onChange={(e) =>
+                                      setItemUnitPrice(
+                                        rx.id,
+                                        item.id,
+                                        e.target.value
+                                      )
+                                    }
+                                    className="glass-input h-8 w-20 px-2 font-mono text-xs disabled:opacity-50"
+                                  />
+                                </td>
+                                <td className="px-3 py-2.5 text-right font-mono text-xs font-bold tabular-nums text-[#0F172A]">
+                                  {item.isOutOfStock
+                                    ? "—"
+                                    : formatInr(lineTotal)}
                                 </td>
                                 <td className="px-3 py-2.5 text-right">
                                   <label className="inline-flex cursor-pointer items-center justify-end gap-2 select-none">
@@ -589,6 +796,61 @@ export function DispenseQueue({
                     </div>
                   )}
 
+                  {/* Pharmacy Counter Payment Bar (Always Paid at Pharmacy — View Only on Hospital Bill) */}
+                  <div className="rounded-2xl border border-[#00685F]/20 bg-[#E6F4F1]/45 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Wallet className="size-4 text-[#00685F]" />
+                        <span className="text-xs font-extrabold tracking-wide text-[#003732] uppercase">
+                          Paid at Pharmacy Counter
+                        </span>
+                        <span className="rounded-full border border-[#00685F]/35 bg-[#00685F] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                          AUTO-CREDITED TO PAID
+                        </span>
+                      </div>
+                      <span className="font-mono text-sm font-extrabold text-[#0F172A]">
+                        Order Total: {formatInr(orderTotal)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={draft.paymentMode}
+                        onChange={(e) =>
+                          patchDraft(rx.id, {
+                            paymentMode: e.target.value as PayModeChoice,
+                          })
+                        }
+                        className="glass-input h-8 px-2.5 text-xs font-bold"
+                      >
+                        <option value="CASH">Cash</option>
+                        <option value="UPI">UPI</option>
+                        <option value="CARD">Card</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Receipt / Txn Ref (optional)"
+                        value={draft.paymentRef}
+                        onChange={(e) =>
+                          patchDraft(rx.id, { paymentRef: e.target.value })
+                        }
+                        className="glass-input h-8 w-52 px-2.5 font-mono text-xs"
+                      />
+                    </div>
+
+                    <p className="text-[11px] font-medium text-[#334155]">
+                      Full{" "}
+                      <strong className="font-mono text-[#0F172A]">
+                        {formatInr(orderTotal)}
+                      </strong>{" "}
+                      is paid at the pharmacy and automatically added to the
+                      Hospital Bill under{" "}
+                      <strong className="text-[#00685F]">Paid</strong> for
+                      record/view only (
+                      <strong>₹0.00 added to Hospital Balance Due</strong>).
+                    </p>
+                  </div>
+
                   {/* Single Order Dispense Footer with Divider Line */}
                   <footer className="flex flex-col items-stretch justify-between gap-2.5 border-t border-slate-200/70 pt-3 sm:flex-row sm:items-center">
                     {rx.hasOutOfStock ? (
@@ -615,7 +877,7 @@ export function DispenseQueue({
                     <button
                       type="button"
                       disabled={!canDispense}
-                      onClick={() => handleDispenseOrder(rx.id)}
+                      onClick={() => handleDispenseOrder(rx)}
                       className="glass-btn-solid h-10 shrink-0 px-5 text-xs sm:text-sm"
                     >
                       {isOrderBusy ? (

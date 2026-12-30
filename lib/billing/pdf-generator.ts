@@ -405,7 +405,9 @@ export async function generateBillPdfBytes(bill: BillDetailView): Promise<Uint8A
     leftY -= 11;
     for (const p of bill.payments) {
       page.drawText(
-        safeText(`${fmtDate(p.paidAt)} | ${p.mode}${p.isAdvance ? " (Adv)" : ""} | ${formatInrAscii(p.amount)}${p.referenceNo ? ` | Ref: ${p.referenceNo}` : ""}`),
+        safeText(
+          `${fmtDate(p.paidAt)} | ${p.mode}${p.isAdvance ? " (Adv)" : ""}${p.isPharmacyPayment ? " (Paid at Pharmacy)" : ""} | ${formatInrAscii(p.amount)}${p.referenceNo ? ` | Ref: ${p.referenceNo}` : ""}`
+        ),
         { x: MARGIN, y: leftY, size: 7.5, font, color: GRAY }
       );
       leftY -= 10;
@@ -440,6 +442,11 @@ export async function generateBillPdfBytes(bill: BillDetailView): Promise<Uint8A
     ["Round Off", formatInrAscii(bill.roundOffAmount), false],
     ["Grand Total", formatInrAscii(bill.grandTotal), true],
     ["Advance Paid", formatInrAscii(bill.advancePaid), false],
+    ...(bill.pharmacyPaid > 0
+      ? ([["Paid at Pharmacy", formatInrAscii(bill.pharmacyPaid), false]] as Array<
+          [string, string, boolean]
+        >)
+      : []),
     ["Total Paid", formatInrAscii(bill.paidAmount), false],
     ["Balance Due", formatInrAscii(bill.balanceAmount), true],
   ];

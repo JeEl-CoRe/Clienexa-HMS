@@ -258,11 +258,41 @@ export function computeBillTotals(params: {
   };
 }
 
+const HOSPITAL_TIMEZONE_OFFSET_MS = 5.5 * 60 * 60 * 1000; // Asia/Kolkata (IST, UTC+05:30)
+
+/**
+ * Returns YYYY-MM-DD in hospital local time (IST, UTC+05:30).
+ */
+export function getHospitalDateKey(date: Date = new Date()): string {
+  const shifted = new Date(date.getTime() + HOSPITAL_TIMEZONE_OFFSET_MS);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function toHospitalCalendarDayNumber(date: Date): number {
+  const shifted = new Date(date.getTime() + HOSPITAL_TIMEZONE_OFFSET_MS);
+  return Math.floor(
+    Date.UTC(
+      shifted.getUTCFullYear(),
+      shifted.getUTCMonth(),
+      shifted.getUTCDate()
+    ) /
+      (1000 * 60 * 60 * 24)
+  );
+}
+
+/**
+ * Calendar-day hospital stay counter (IST):
+ * - Admission day immediately counts as Day 1 (1 day charged as soon as bed is allotted).
+ * - Crossing midnight into the 2nd calendar day immediately counts as Day 2 (2 days charged).
+ */
 export function computeStayDays(
   admissionDate: Date,
   endDate: Date = new Date()
 ): number {
-  const diffMs = Math.max(0, endDate.getTime() - admissionDate.getTime());
-  const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-  return Math.max(1, days);
+  const startDay = toHospitalCalendarDayNumber(admissionDate);
+  const endDay = toHospitalCalendarDayNumber(endDate);
+  return Math.max(1, endDay - startDay + 1);
 }
