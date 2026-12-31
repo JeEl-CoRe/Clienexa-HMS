@@ -1,15 +1,19 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeftRight,
   BedDouble,
   CheckCircle2,
+  ClipboardList,
+  LayoutGrid,
   Loader2,
   LogOut,
   Search,
+  Settings,
   XCircle,
 } from "lucide-react";
 import { LiveSyncBadge } from "@/components/layout/live-sync-badge";
@@ -50,6 +54,8 @@ const ALL_WARD_FILTERS = [
   { value: "ICU", label: "ICU" },
   { value: "EMERGENCY", label: "Emergency" },
 ] as const;
+
+type BedWorkspaceTab = "NEW_BED" | "ACTIVE_BEDS" | "AVAILABILITY";
 
 type ModalAction =
   | { kind: "TRANSFER"; booking: BedBookingView }
@@ -102,8 +108,11 @@ export function BedBookingWorkspace({
   initialData,
   hasIcu = true,
 }: BedBookingWorkspaceProps): React.JSX.Element {
+  void hospitalName;
   const router = useRouter();
   const [icuEnabled, setIcuEnabled] = React.useState<boolean>(hasIcu);
+  const [activeTab, setActiveTab] =
+    React.useState<BedWorkspaceTab>("NEW_BED");
 
   const [data, setData] =
     React.useState<BedBookingDashboardPayload>(initialData);
@@ -384,30 +393,27 @@ export function BedBookingWorkspace({
   }
 
   return (
-    <div className="space-y-7">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#00685F]/30 bg-[#E6F4F1]/85 px-3 py-0.5 font-mono text-[11px] font-bold text-[#003732]">
-            <BedDouble className="size-3.5 text-[#00685F]" />
-            ROUTINE INPATIENT ADMISSION
-          </div>
-          <h1 className="editorial-heading mt-1.5">Bed Booking</h1>
-          <p className="text-sm text-[#475569]">
-            {hospitalName} · Assign routine admission beds, monitor live
-            occupancy, and transfer, discharge, or cancel bookings.
-          </p>
+    <div className="space-y-6">
+      <LiveSyncBadge
+        isSyncing={isSyncing}
+        lastSyncedAt={lastSyncedAt}
+        onSyncNow={syncNow}
+        label="Live Bed Board"
+      />
+
+      {/* Settings Icon (Top-Right above KPI Strip) + Summary KPI Strip */}
+      <section className="space-y-3 border-b border-slate-300/50 pb-6">
+        <div className="flex items-center justify-end">
+          <Link
+            href="/receptionist/beds"
+            aria-label="Bed Pricing Settings"
+            title="Bed Pricing Settings"
+            className="inline-flex size-9 items-center justify-center rounded-full border border-white/85 bg-white/75 text-[#334155] shadow-xs backdrop-blur-md transition-colors hover:border-[#00685F]/45 hover:bg-[#E6F4F1] hover:text-[#00685F]"
+          >
+            <Settings className="size-4" />
+          </Link>
         </div>
 
-        <LiveSyncBadge
-          isSyncing={isSyncing}
-          lastSyncedAt={lastSyncedAt}
-          onSyncNow={syncNow}
-          label="Live Bed Board"
-        />
-      </div>
-
-      {/* Summary KPI Strip */}
-      <section className="border-b border-slate-300/50 pb-6">
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
           <div className="glass-panel p-4">
             <p className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
@@ -452,6 +458,87 @@ export function BedBookingWorkspace({
         </div>
       </section>
 
+      {/* Horizontal Outline-Icon Slide Tabs: New Bed | Active Beds | Availability Dashboard */}
+      <div className="border-b border-slate-300/50">
+        <div
+          role="tablist"
+          aria-label="Bed booking views"
+          className="no-scrollbar flex items-center gap-6 overflow-x-auto pt-1 sm:gap-10"
+        >
+          {(
+            [
+              {
+                id: "NEW_BED",
+                label: "New Bed",
+                count: data.pendingAdmissions.length,
+                icon: BedDouble,
+              },
+              {
+                id: "ACTIVE_BEDS",
+                label: "Active Beds",
+                count: activeBookings.length,
+                icon: ClipboardList,
+              },
+              {
+                id: "AVAILABILITY",
+                label: "Availability Dashboard",
+                count: data.summary.availableBeds,
+                icon: LayoutGrid,
+              },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(tab.id)}
+                className={`group relative flex shrink-0 cursor-pointer flex-col items-center gap-1.5 px-1 pt-1 pb-3 transition-colors focus-visible:outline-none ${
+                  isActive
+                    ? "text-[#0F172A]"
+                    : "text-[#475569] hover:text-[#0F172A]"
+                }`}
+              >
+                <Icon
+                  strokeWidth={isActive ? 2.1 : 1.6}
+                  className={`size-6 transition-transform duration-150 group-hover:-translate-y-0.5 ${
+                    isActive
+                      ? "text-[#00685F]"
+                      : "text-[#334155] group-hover:text-[#00685F]"
+                  }`}
+                />
+                <span className="flex items-center gap-1.5 text-xs whitespace-nowrap">
+                  <span
+                    className={
+                      isActive
+                        ? "font-extrabold text-[#0F172A]"
+                        : "font-medium text-[#475569]"
+                    }
+                  >
+                    {tab.label}
+                  </span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                      isActive
+                        ? "bg-[#00685F]/15 text-[#003732]"
+                        : "bg-white/65 text-[#64748B]"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </span>
+                {isActive && (
+                  <span className="absolute right-0 bottom-0 left-0 h-[3px] rounded-full bg-[#00685F]" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {error && (
         <div
           role="alert"
@@ -469,11 +556,12 @@ export function BedBookingWorkspace({
         </div>
       )}
 
-      {/* Booking Form Card */}
-      <form
-        onSubmit={handleSubmitBooking}
-        className="glass-card space-y-5 p-6"
-      >
+      {/* Tab 1: New Bed Booking Form */}
+      {activeTab === "NEW_BED" && (
+        <form
+          onSubmit={handleSubmitBooking}
+          className="glass-card space-y-5 p-6"
+        >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-3.5">
           <h2 className="font-sans text-lg font-extrabold text-[#0F172A]">
             New Routine Admission Booking
@@ -720,10 +808,12 @@ export function BedBookingWorkspace({
             )}
           </button>
         </div>
-      </form>
+        </form>
+      )}
 
-      {/* Active & History Bookings Table */}
-      <section className="glass-card space-y-4 p-6">
+      {/* Tab 2: Active & History Bed Bookings */}
+      {activeTab === "ACTIVE_BEDS" && (
+        <section className="glass-card space-y-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 pb-3.5">
           <h2 className="font-sans text-lg font-extrabold text-[#0F172A]">
             Bed Bookings ({activeBookings.length} Active)
@@ -882,103 +972,107 @@ export function BedBookingWorkspace({
             })}
           </div>
         )}
-      </section>
+        </section>
+      )}
 
-      {/* Live Physical Bed Board (Available & Occupied) */}
-      <section className="glass-card space-y-4 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 pb-3.5">
-          <div>
-            <h2 className="font-sans text-lg font-extrabold text-[#0F172A]">
-              Live Bed Availability Board ({visibleBedsGrid.length} Beds)
-            </h2>
-            <p className="text-xs text-[#475569]">
-              Green = Available · Amber = Occupied · Click an available bed to
-              select it in the form above.
-            </p>
+      {/* Tab 3: Live Physical Bed Availability Dashboard */}
+      {activeTab === "AVAILABILITY" && (
+        <section className="glass-card space-y-4 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 pb-3.5">
+            <div>
+              <h2 className="font-sans text-lg font-extrabold text-[#0F172A]">
+                Live Bed Availability Board ({visibleBedsGrid.length} Beds)
+              </h2>
+              <p className="text-xs text-[#475569]">
+                Green = Available · Amber = Occupied · Click an available bed to
+                open New Bed with it pre-selected.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(["ALL", "AVAILABLE", "OCCUPIED", "MAINTENANCE"] as const).map(
+                (st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setBedStatusFilter(st)}
+                    className={`px-3 py-1 text-xs ${
+                      bedStatusFilter === st
+                        ? "glass-pill-active"
+                        : "glass-pill-idle"
+                    }`}
+                  >
+                    {st}
+                  </button>
+                )
+              )}
+            </div>
           </div>
+
           <div className="flex flex-wrap gap-1.5">
-            {(["ALL", "AVAILABLE", "OCCUPIED", "MAINTENANCE"] as const).map(
-              (st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setBedStatusFilter(st)}
-                  className={`px-3 py-1 text-xs ${
-                    bedStatusFilter === st
-                      ? "glass-pill-active"
-                      : "glass-pill-idle"
-                  }`}
-                >
-                  {st}
-                </button>
-              )
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          {visibleWardFilters.map((w) => (
-            <button
-              key={w.value}
-              type="button"
-              onClick={() => setWardFilter(w.value)}
-              className={`px-3 py-1 text-xs ${
-                wardFilter === w.value
-                  ? "glass-pill-active"
-                  : "glass-pill-idle"
-              }`}
-            >
-              {w.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
-          {visibleBedsGrid.map((bed: PhysicalBedView) => {
-            const isAvailable = bed.status === "AVAILABLE";
-            const isSelected = effectiveBedId === bed.id;
-            const canQuickPick = isAvailable && bed.wardType !== "EMERGENCY";
-
-            return (
+            {visibleWardFilters.map((w) => (
               <button
-                key={bed.id}
+                key={w.value}
                 type="button"
-                disabled={!canQuickPick}
-                onClick={() => {
-                  setWardType(bed.wardType);
-                  setBedId(bed.id);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-                className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-all ${
-                  isSelected
-                    ? "border-[#00685F] bg-[#00685F] text-white shadow-md"
-                    : isAvailable
-                      ? "border-[#00685F]/30 bg-[#E6F4F1]/75 text-[#003732] hover:border-[#00685F] hover:bg-[#E6F4F1]"
-                      : bed.status === "OCCUPIED"
-                        ? "cursor-default border-amber-400/50 bg-amber-50/90 text-amber-950"
-                        : "cursor-default border-slate-300 bg-slate-100/80 text-slate-600"
+                onClick={() => setWardFilter(w.value)}
+                className={`px-3 py-1 text-xs ${
+                  wardFilter === w.value
+                    ? "glass-pill-active"
+                    : "glass-pill-idle"
                 }`}
               >
-                <span className="font-mono text-xs font-extrabold">
-                  {bed.bedNumber}
-                </span>
-                <span className="text-[10px] font-bold opacity-85">
-                  {bed.wardTypeLabel}
-                </span>
-                {bed.activeBooking ? (
-                  <span className="w-full truncate text-[10px] font-medium">
-                    {bed.activeBooking.patientName}
-                  </span>
-                ) : (
-                  <span className="font-mono text-[9px] font-bold uppercase opacity-80">
-                    {bed.status}
-                  </span>
-                )}
+                {w.label}
               </button>
-            );
-          })}
-        </div>
-      </section>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+            {visibleBedsGrid.map((bed: PhysicalBedView) => {
+              const isAvailable = bed.status === "AVAILABLE";
+              const isSelected = effectiveBedId === bed.id;
+              const canQuickPick = isAvailable && bed.wardType !== "EMERGENCY";
+
+              return (
+                <button
+                  key={bed.id}
+                  type="button"
+                  disabled={!canQuickPick}
+                  onClick={() => {
+                    setWardType(bed.wardType);
+                    setBedId(bed.id);
+                    setActiveTab("NEW_BED");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-all ${
+                    isSelected
+                      ? "border-[#00685F] bg-[#00685F] text-white shadow-md"
+                      : isAvailable
+                        ? "border-[#00685F]/30 bg-[#E6F4F1]/75 text-[#003732] hover:border-[#00685F] hover:bg-[#E6F4F1]"
+                        : bed.status === "OCCUPIED"
+                          ? "cursor-default border-amber-400/50 bg-amber-50/90 text-amber-950"
+                          : "cursor-default border-slate-300 bg-slate-100/80 text-slate-600"
+                  }`}
+                >
+                  <span className="font-mono text-xs font-extrabold">
+                    {bed.bedNumber}
+                  </span>
+                  <span className="text-[10px] font-bold opacity-85">
+                    {bed.wardTypeLabel}
+                  </span>
+                  {bed.activeBooking ? (
+                    <span className="w-full truncate text-[10px] font-medium">
+                      {bed.activeBooking.patientName}
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[9px] font-bold uppercase opacity-80">
+                      {bed.status}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Transfer / Discharge / Cancel Modal */}
       <Dialog

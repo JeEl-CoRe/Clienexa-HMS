@@ -79,6 +79,13 @@ export function PortalShell({
     ) {
       return true;
     }
+    if (
+      href === "/receptionist/bed-booking" &&
+      (pathname === "/receptionist/beds" ||
+        pathname.startsWith("/receptionist/beds/"))
+    ) {
+      return true;
+    }
     const isRoot = href === rootHref;
     return isRoot
       ? pathname === href

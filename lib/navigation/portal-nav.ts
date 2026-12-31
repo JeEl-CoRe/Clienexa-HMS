@@ -89,13 +89,7 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       label: "Bed Booking",
       href: "/receptionist/bed-booking",
       icon: "bed-double",
-      description: "Routine admission bed booking, transfer, discharge & cancel",
-    },
-    {
-      label: "Bed Pricing",
-      href: "/receptionist/beds",
-      icon: "building",
-      description: "Update per-day bed prices and ward capacity",
+      description: "Routine admission bed booking, transfer, discharge, availability & pricing settings",
     },
     {
       label: "Billing",
