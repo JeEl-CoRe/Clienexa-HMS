@@ -34,6 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useLiveSync } from "@/lib/hooks/use-live-sync";
+import { sanitizePhoneInput } from "@/lib/phone";
 import { compareAcceptedQueueOrder } from "@/lib/queue-order";
 import { formatWeightDisplay, hasAnyVitals } from "@/lib/vitals";
 import type {
@@ -1545,10 +1546,16 @@ export function AppointmentQueue({
                 <input
                   id="walkin-phone"
                   type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  title="Enter a 10-digit contact number (numbers only)"
                   required
-                  placeholder="e.g. +91-9876543210"
+                  placeholder="e.g. 9876543210"
                   value={walkInPhone}
-                  onChange={(e) => setWalkInPhone(e.target.value)}
+                  onChange={(e) =>
+                    setWalkInPhone(sanitizePhoneInput(e.target.value))
+                  }
                   className="glass-input h-10 px-3.5 font-mono text-sm"
                 />
               </label>

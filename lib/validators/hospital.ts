@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BED_CATEGORY_TYPES } from "@/lib/beds";
+import { PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE } from "@/lib/phone";
 
 export const bedCategoryInputSchema = z.object({
   type: z.enum(BED_CATEGORY_TYPES),
@@ -42,8 +43,7 @@ export const connectHospitalSchema = z
     phone: z
       .string()
       .trim()
-      .min(7, "Enter a valid hospital phone number")
-      .max(30, "Phone number is too long"),
+      .regex(PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE),
     email: z
       .string()
       .trim()

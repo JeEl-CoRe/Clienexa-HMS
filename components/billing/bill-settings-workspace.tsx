@@ -17,6 +17,7 @@ import {
   computeBillTotals,
   computeLineAmounts,
 } from "@/lib/billing/calculations";
+import { normalizeExistingPhone, sanitizePhoneInput } from "@/lib/phone";
 import type { BillSettingsView } from "@/lib/services/bill-settings";
 import type { BillDetailView } from "@/lib/services/billing";
 
@@ -29,7 +30,10 @@ export function BillSettingsWorkspace({
   initialSettings,
   hasIcu = true,
 }: BillSettingsWorkspaceProps): React.JSX.Element {
-  const [form, setForm] = React.useState<BillSettingsView>(initialSettings);
+  const [form, setForm] = React.useState<BillSettingsView>(() => ({
+    ...initialSettings,
+    phone: normalizeExistingPhone(initialSettings.phone),
+  }));
   const [saving, setSaving] = React.useState(false);
   const [uploadingKind, setUploadingKind] = React.useState<
     "logo" | "signature" | null
@@ -469,9 +473,17 @@ export function BillSettingsWorkspace({
                   Phone *
                 </label>
                 <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  title="Enter a 10-digit contact number (numbers only)"
                   required
+                  placeholder="9876543210"
                   value={form.phone}
-                  onChange={(e) => setField("phone", e.target.value)}
+                  onChange={(e) =>
+                    setField("phone", sanitizePhoneInput(e.target.value))
+                  }
                   className="glass-input h-10 w-full px-3 font-mono text-xs"
                 />
               </div>

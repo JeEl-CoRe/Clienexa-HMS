@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useLiveSync } from "@/lib/hooks/use-live-sync";
+import { sanitizePhoneInput } from "@/lib/phone";
 import type {
   BedBookingDashboardPayload,
   BedBookingView,
@@ -582,10 +583,17 @@ export function EmergencyIcuWorkspace({
                 </label>
                 <input
                   id="icu-new-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  title="Enter a 10-digit contact number (numbers only)"
                   required
-                  placeholder="+91-9876543210"
+                  placeholder="9876543210"
                   value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
+                  onChange={(e) =>
+                    setNewPhone(sanitizePhoneInput(e.target.value))
+                  }
                   className="glass-input h-10 w-full px-3 font-mono text-xs"
                 />
               </div>

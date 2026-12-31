@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PublicAppRole } from "@/lib/auth/constants";
+import { sanitizePhoneInput } from "@/lib/phone";
 
 interface AuthPanelProps {
   showDemoAccounts: boolean;
@@ -597,11 +598,17 @@ export function AuthPanel({
                   <input
                     id="reg-phone"
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    title="Enter a 10-digit contact number (numbers only)"
                     autoComplete="tel"
-                    placeholder="+91-98765..."
+                    placeholder="9876543210"
                     value={regPhone}
-                    onChange={(e) => setRegPhone(e.target.value)}
-                    className="glass-input h-10 w-full pr-3 pl-9 text-sm"
+                    onChange={(e) =>
+                      setRegPhone(sanitizePhoneInput(e.target.value))
+                    }
+                    className="glass-input h-10 w-full pr-3 pl-9 font-mono text-sm"
                   />
                 </div>
               </div>

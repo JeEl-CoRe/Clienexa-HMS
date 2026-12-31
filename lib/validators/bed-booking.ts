@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE } from "@/lib/phone";
 
 export const ROUTINE_WARD_TYPES = [
   "GENERAL",
@@ -65,9 +66,7 @@ export const quickIcuPatientSchema = z.object({
   phone: z
     .string()
     .trim()
-    .min(7, "Enter a valid phone number")
-    .max(20, "Phone number is too long")
-    .regex(/^[0-9+\-\s()]+$/, "Phone number contains invalid characters"),
+    .regex(PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE),
   age: z.coerce
     .number()
     .int("Age must be a whole number")

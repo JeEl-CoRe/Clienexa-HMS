@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BILL_CHARGE_CATEGORIES } from "@/lib/billing/calculations";
+import { PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE } from "@/lib/phone";
 
 export const PAYMENT_MODES = ["CASH", "UPI", "CARD", "INSURANCE"] as const;
 export const DISCOUNT_TYPES = ["FLAT", "PERCENT"] as const;
@@ -7,7 +8,10 @@ export const DISCOUNT_TYPES = ["FLAT", "PERCENT"] as const;
 export const updateBillSettingsSchema = z.object({
   hospitalName: z.string().trim().min(2, "Hospital name is required").max(160),
   address: z.string().trim().min(5, "Hospital address is required").max(400),
-  phone: z.string().trim().min(5, "Phone number is required").max(40),
+  phone: z
+    .string()
+    .trim()
+    .regex(PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE),
   email: z.string().trim().email("Enter a valid email").max(160).optional().or(z.literal("")),
   regNo: z.string().trim().max(80).optional().or(z.literal("")),
   gstin: z.string().trim().max(30).optional().or(z.literal("")),

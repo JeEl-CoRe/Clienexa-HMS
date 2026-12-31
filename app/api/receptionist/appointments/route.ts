@@ -111,7 +111,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (error instanceof Error) {
       if (error.message === "INVALID_PHONE") {
         return NextResponse.json(
-          { error: "Enter a valid phone number with at least 7 digits." },
+          { error: "Enter a valid 10-digit contact number (numbers only)." },
           { status: 400 }
         );
       }

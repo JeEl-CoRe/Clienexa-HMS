@@ -20,6 +20,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { PATIENT_PROFILE_COMPLETED_EVENT } from "@/components/patient/patient-onboarding-gate";
+import { normalizeExistingPhone, sanitizePhoneInput } from "@/lib/phone";
 import type { PatientAboutMeProfile } from "@/lib/services/patient-profile";
 import { BLOOD_GROUP_OPTIONS } from "@/lib/validators/patient-profile";
 import { PATIENT_GENDER_OPTIONS } from "@/lib/validators/receptionist";
@@ -38,7 +39,9 @@ export function MyselfProfile({
     React.useState<PatientAboutMeProfile>(initialProfile);
 
   const [name, setName] = React.useState(initialProfile.name);
-  const [phone, setPhone] = React.useState(initialProfile.phone ?? "");
+  const [phone, setPhone] = React.useState(() =>
+    normalizeExistingPhone(initialProfile.phone)
+  );
   const [age, setAge] = React.useState(
     initialProfile.age !== null ? String(initialProfile.age) : ""
   );
@@ -49,8 +52,8 @@ export function MyselfProfile({
   const [allergies, setAllergies] = React.useState(
     initialProfile.allergies ?? ""
   );
-  const [emergencyContact, setEmergencyContact] = React.useState(
-    initialProfile.emergencyContact ?? ""
+  const [emergencyContact, setEmergencyContact] = React.useState(() =>
+    normalizeExistingPhone(initialProfile.emergencyContact)
   );
   const [address, setAddress] = React.useState(initialProfile.address ?? "");
 
@@ -339,10 +342,14 @@ export function MyselfProfile({
               <input
                 id="myself-phone"
                 type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                title="Enter a 10-digit contact number (numbers only)"
                 required
-                placeholder="e.g. +91-9876543210"
+                placeholder="e.g. 9876543210"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
                 className="glass-input h-11 px-4 font-mono text-sm font-medium"
               />
             </label>
@@ -439,10 +446,17 @@ export function MyselfProfile({
               </span>
               <input
                 id="myself-emergency"
-                placeholder="e.g. Father · +91-9876500000"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                title="Enter a 10-digit contact number (numbers only)"
+                placeholder="e.g. 9876500000"
                 value={emergencyContact}
-                onChange={(e) => setEmergencyContact(e.target.value)}
-                className="glass-input h-11 px-4 text-sm font-medium"
+                onChange={(e) =>
+                  setEmergencyContact(sanitizePhoneInput(e.target.value))
+                }
+                className="glass-input h-11 px-4 font-mono text-sm font-medium"
               />
             </label>
 

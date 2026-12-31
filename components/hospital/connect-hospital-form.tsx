@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BED_CATEGORIES, type BedCategoryType } from "@/lib/beds";
+import { sanitizePhoneInput } from "@/lib/phone";
 
 interface BedCategoryDraft {
   type: BedCategoryType;
@@ -580,11 +581,16 @@ export function ConnectHospitalForm(): React.JSX.Element {
               </label>
               <Input
                 id="hosp-phone"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                title="Enter a 10-digit contact number (numbers only)"
                 required
-                placeholder="+91-79-26401100"
+                placeholder="e.g. 9876543210"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="h-10 rounded-xl border-surface-border bg-elevated text-sm text-copy-primary placeholder:text-copy-faint"
+                onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                className="h-10 rounded-xl border-surface-border bg-elevated font-mono text-sm text-copy-primary placeholder:text-copy-faint"
               />
             </div>
 
