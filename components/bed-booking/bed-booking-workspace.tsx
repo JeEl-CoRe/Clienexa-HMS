@@ -9,6 +9,7 @@ import {
   BedDouble,
   CheckCircle2,
   ClipboardList,
+  HeartPulse,
   LayoutGrid,
   Loader2,
   LogOut,
@@ -43,7 +44,6 @@ const ROUTINE_WARDS = [
   { value: "GENERAL", label: "General" },
   { value: "SEMI_PRIVATE", label: "Semi-Private" },
   { value: "PRIVATE", label: "Private" },
-  { value: "ICU", label: "ICU" },
 ] as const;
 
 const ALL_WARD_FILTERS = [
@@ -51,14 +51,13 @@ const ALL_WARD_FILTERS = [
   { value: "GENERAL", label: "General" },
   { value: "SEMI_PRIVATE", label: "Semi-Private" },
   { value: "PRIVATE", label: "Private" },
-  { value: "ICU", label: "ICU" },
-  { value: "EMERGENCY", label: "Emergency" },
 ] as const;
 
 type BedWorkspaceTab = "NEW_BED" | "ACTIVE_BEDS" | "AVAILABILITY";
 
 type ModalAction =
   | { kind: "TRANSFER"; booking: BedBookingView }
+  | { kind: "TRANSFER_ICU"; booking: BedBookingView }
   | { kind: "DISCHARGE"; booking: BedBookingView }
   | { kind: "CANCEL"; booking: BedBookingView };
 
@@ -149,11 +148,14 @@ export function BedBookingWorkspace({
   );
   const [notes, setNotes] = React.useState("");
 
-  // Action modal (Transfer / Discharge / Cancel)
+  // Action modal (Transfer / Transfer to ICU / Discharge / Cancel)
   const [modalAction, setModalAction] = React.useState<ModalAction | null>(
     null
   );
   const [targetBedId, setTargetBedId] = React.useState("");
+  const [transferPriority, setTransferPriority] = React.useState<
+    "CRITICAL" | "HIGH"
+  >("HIGH");
   const [actionNotes, setActionNotes] = React.useState("");
   const [actionBusy, setActionBusy] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
@@ -205,22 +207,44 @@ export function BedBookingWorkspace({
     }
   }
 
-  const visibleWardOptions = React.useMemo(
-    () => ROUTINE_WARDS.filter((w) => icuEnabled || w.value !== "ICU"),
-    [icuEnabled]
+  const visibleWardOptions = ROUTINE_WARDS;
+  const visibleWardFilters = ALL_WARD_FILTERS;
+
+  // Normal ward beds only (all ICU beds live in the dedicated Emergency & ICU page)
+  const normalBeds = React.useMemo(
+    () =>
+      data.beds.filter(
+        (b) => b.wardType !== "ICU" && b.wardType !== "EMERGENCY"
+      ),
+    [data.beds]
   );
 
-  const visibleWardFilters = React.useMemo(
-    () => ALL_WARD_FILTERS.filter((w) => icuEnabled || w.value !== "ICU"),
-    [icuEnabled]
+  const normalAvailableCount = React.useMemo(
+    () => normalBeds.filter((b) => b.status === "AVAILABLE").length,
+    [normalBeds]
+  );
+
+  const normalOccupiedCount = React.useMemo(
+    () => normalBeds.filter((b) => b.status === "OCCUPIED").length,
+    [normalBeds]
+  );
+
+  const availableIcuBeds = React.useMemo(
+    () =>
+      icuEnabled
+        ? data.beds.filter(
+            (b) => b.wardType === "ICU" && b.status === "AVAILABLE"
+          )
+        : [],
+    [data.beds, icuEnabled]
   );
 
   const effectiveWardType =
-    !icuEnabled && wardType === "ICU" ? "GENERAL" : wardType;
+    wardType === "ICU" || wardType === "EMERGENCY" ? "GENERAL" : wardType;
 
   const wardBeds = React.useMemo(
-    () => data.beds.filter((b) => b.wardType === effectiveWardType),
-    [data.beds, effectiveWardType]
+    () => normalBeds.filter((b) => b.wardType === effectiveWardType),
+    [normalBeds, effectiveWardType]
   );
 
   const availableWardBeds = React.useMemo(
@@ -235,19 +259,21 @@ export function BedBookingWorkspace({
   );
 
   const visibleBedsGrid = React.useMemo(() => {
-    return data.beds.filter((b) => {
+    return normalBeds.filter((b) => {
       if (wardFilter !== "ALL" && b.wardType !== wardFilter) return false;
       if (bedStatusFilter !== "ALL" && b.status !== bedStatusFilter) {
         return false;
       }
       return true;
     });
-  }, [data.beds, wardFilter, bedStatusFilter]);
+  }, [normalBeds, wardFilter, bedStatusFilter]);
 
   const activeBookings = React.useMemo(
     () =>
       data.bookings.filter(
-        (b) => b.status === "BOOKED" || b.status === "OCCUPIED"
+        (b) =>
+          b.bed.wardType !== "ICU" &&
+          (b.status === "BOOKED" || b.status === "OCCUPIED")
       ),
     [data.bookings]
   );
@@ -255,7 +281,10 @@ export function BedBookingWorkspace({
   const historyBookings = React.useMemo(
     () =>
       data.bookings.filter(
-        (b) => b.status !== "BOOKED" && b.status !== "OCCUPIED"
+        (b) =>
+          b.bed.wardType !== "ICU" &&
+          b.status !== "BOOKED" &&
+          b.status !== "OCCUPIED"
       ),
     [data.bookings]
   );
@@ -264,19 +293,33 @@ export function BedBookingWorkspace({
     bookingTab === "ACTIVE" ? activeBookings : historyBookings;
 
   const transferTargets = React.useMemo(() => {
-    if (!modalAction || modalAction.kind !== "TRANSFER") return [];
+    if (!modalAction) return [];
+    if (modalAction.kind === "TRANSFER_ICU") {
+      return availableIcuBeds;
+    }
+    if (modalAction.kind !== "TRANSFER") return [];
     return data.beds.filter(
       (b) =>
-        b.status === "AVAILABLE" && b.id !== modalAction.booking.bed.id
+        b.status === "AVAILABLE" &&
+        b.wardType !== "EMERGENCY" &&
+        (icuEnabled || b.wardType !== "ICU") &&
+        b.id !== modalAction.booking.bed.id
     );
-  }, [data.beds, modalAction]);
+  }, [data.beds, modalAction, icuEnabled, availableIcuBeds]);
 
   function openActionModal(action: ModalAction): void {
     setActionError(null);
     setActionNotes("");
-    if (action.kind === "TRANSFER") {
+    if (action.kind === "TRANSFER_ICU") {
+      setTransferPriority("HIGH");
+      setTargetBedId(availableIcuBeds[0]?.id ?? "");
+    } else if (action.kind === "TRANSFER") {
       const firstOpen = data.beds.find(
-        (b) => b.status === "AVAILABLE" && b.id !== action.booking.bed.id
+        (b) =>
+          b.status === "AVAILABLE" &&
+          b.wardType !== "EMERGENCY" &&
+          (icuEnabled || b.wardType !== "ICU") &&
+          b.id !== action.booking.bed.id
       );
       setTargetBedId(firstOpen?.id ?? "");
     }
@@ -345,24 +388,31 @@ export function BedBookingWorkspace({
 
     try {
       const id = modalAction.booking.id;
-      const res =
-        modalAction.kind === "TRANSFER"
-          ? await fetch(`/api/bed-bookings/${id}/transfer`, {
-              method: "POST",
+      const isTransferLike =
+        modalAction.kind === "TRANSFER" || modalAction.kind === "TRANSFER_ICU";
+      const res = isTransferLike
+        ? await fetch(`/api/bed-bookings/${id}/transfer`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              targetBedId,
+              ...(modalAction.kind === "TRANSFER_ICU"
+                ? { priority: transferPriority }
+                : {}),
+              notes: actionNotes,
+            }),
+          })
+        : modalAction.kind === "DISCHARGE"
+          ? await fetch(`/api/bed-bookings/${id}/discharge`, {
+              method: "PATCH",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ targetBedId, notes: actionNotes }),
+              body: JSON.stringify({ notes: actionNotes }),
             })
-          : modalAction.kind === "DISCHARGE"
-            ? await fetch(`/api/bed-bookings/${id}/discharge`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ notes: actionNotes }),
-              })
-            : await fetch(`/api/bed-bookings/${id}/cancel`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ notes: actionNotes }),
-              });
+          : await fetch(`/api/bed-bookings/${id}/cancel`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ notes: actionNotes }),
+            });
 
       const json = (await res.json()) as {
         booking?: BedBookingView;
@@ -376,8 +426,10 @@ export function BedBookingWorkspace({
 
       const b = json.booking;
       setSuccessMsg(
-        modalAction.kind === "TRANSFER"
-          ? `Patient ${b.patient.name} transferred from ${b.transferredFromBedNumber ?? "previous bed"} to ${b.bed.bedNumber} (${b.bookingNumber}).`
+        isTransferLike
+          ? b.bed.wardType === "ICU"
+            ? `Patient ${b.patient.name} transferred from ${b.transferredFromBedNumber ?? "normal bed"} to ICU bed ${b.bed.bedNumber} (${b.bookingNumber}) — now visible in Emergency & ICU.`
+            : `Patient ${b.patient.name} transferred from ${b.transferredFromBedNumber ?? "previous bed"} to ${b.bed.bedNumber} (${b.bookingNumber}).`
           : modalAction.kind === "DISCHARGE"
             ? `Patient ${b.patient.name} discharged — Bed ${b.bed.bedNumber} is now AVAILABLE.`
             : `Booking ${b.bookingNumber} cancelled — Bed ${b.bed.bedNumber} is now AVAILABLE.`
@@ -414,13 +466,17 @@ export function BedBookingWorkspace({
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <div
+          className={`grid grid-cols-2 gap-4 ${
+            icuEnabled ? "lg:grid-cols-5" : "lg:grid-cols-4"
+          }`}
+        >
           <div className="glass-panel p-4">
             <p className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
               Total Beds
             </p>
             <p className="mt-2 font-sans text-3xl leading-none font-extrabold tabular-nums text-[#0F172A]">
-              {data.summary.totalBeds}
+              {normalBeds.length}
             </p>
           </div>
           <div className="glass-panel p-4">
@@ -428,7 +484,7 @@ export function BedBookingWorkspace({
               Available
             </p>
             <p className="mt-2 font-sans text-3xl leading-none font-extrabold tabular-nums text-[#00685F]">
-              {data.summary.availableBeds}
+              {normalAvailableCount}
             </p>
           </div>
           <div className="glass-panel p-4">
@@ -436,7 +492,7 @@ export function BedBookingWorkspace({
               Occupied
             </p>
             <p className="mt-2 font-sans text-3xl leading-none font-extrabold tabular-nums text-[#B45309]">
-              {data.summary.occupiedBeds}
+              {normalOccupiedCount}
             </p>
           </div>
           <div className="glass-panel p-4">
@@ -444,17 +500,22 @@ export function BedBookingWorkspace({
               Routine Active
             </p>
             <p className="mt-2 font-sans text-3xl leading-none font-extrabold tabular-nums text-sky-700">
-              {data.summary.activeRoutineCount}
+              {activeBookings.length}
             </p>
           </div>
-          <div className="glass-panel p-4">
-            <p className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
-              Emergency Active
-            </p>
-            <p className="mt-2 font-sans text-3xl leading-none font-extrabold tabular-nums text-[#E11D48]">
-              {data.summary.activeEmergencyCount}
-            </p>
-          </div>
+          {icuEnabled && (
+            <Link
+              href="/receptionist/emergency-icu"
+              className="glass-panel block p-4 transition-all hover:-translate-y-0.5 hover:bg-white/70"
+            >
+              <p className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
+                ICU Active
+              </p>
+              <p className="mt-2 font-sans text-3xl leading-none font-extrabold tabular-nums text-[#E11D48]">
+                {data.summary.activeIcuCount}
+              </p>
+            </Link>
+          )}
         </div>
       </section>
 
@@ -482,7 +543,7 @@ export function BedBookingWorkspace({
               {
                 id: "AVAILABILITY",
                 label: "Availability Dashboard",
-                count: data.summary.availableBeds,
+                count: normalAvailableCount,
                 icon: LayoutGrid,
               },
             ] as const
@@ -945,6 +1006,21 @@ export function BedBookingWorkspace({
                         <ArrowLeftRight className="size-3.5 text-[#00685F]" />
                         Transfer
                       </button>
+                      {icuEnabled && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openActionModal({
+                              kind: "TRANSFER_ICU",
+                              booking: b,
+                            })
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E11D48]/35 bg-[#FFE4E6]/85 px-3.5 text-xs font-bold text-[#881337] transition-colors hover:bg-[#FECDD3]"
+                        >
+                          <HeartPulse className="size-3.5 text-[#E11D48]" />
+                          Transfer to ICU
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -1089,11 +1165,13 @@ export function BedBookingWorkspace({
             <form onSubmit={handleConfirmModalAction} className="space-y-4">
               <DialogHeader>
                 <DialogTitle className="text-base font-extrabold text-[#0F172A]">
-                  {modalAction.kind === "TRANSFER"
-                    ? `Transfer Bed — ${modalAction.booking.bed.bedNumber}`
-                    : modalAction.kind === "DISCHARGE"
-                      ? `Discharge Patient — ${modalAction.booking.bed.bedNumber}`
-                      : `Cancel Booking — ${modalAction.booking.bookingNumber}`}
+                  {modalAction.kind === "TRANSFER_ICU"
+                    ? `Emergency Transfer to ICU — ${modalAction.booking.bed.bedNumber}`
+                    : modalAction.kind === "TRANSFER"
+                      ? `Transfer Bed — ${modalAction.booking.bed.bedNumber}`
+                      : modalAction.kind === "DISCHARGE"
+                        ? `Discharge Patient — ${modalAction.booking.bed.bedNumber}`
+                        : `Cancel Booking — ${modalAction.booking.bookingNumber}`}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-[#475569]">
                   Patient:{" "}
@@ -1114,28 +1192,74 @@ export function BedBookingWorkspace({
                 </div>
               )}
 
-              {modalAction.kind === "TRANSFER" && (
-                <div className="space-y-1">
-                  <label
-                    htmlFor="transfer-target-bed"
-                    className="text-xs font-bold text-[#0F172A]"
-                  >
-                    Select Target Available Bed *
-                  </label>
-                  <select
-                    id="transfer-target-bed"
-                    required
-                    value={targetBedId}
-                    onChange={(e) => setTargetBedId(e.target.value)}
-                    className="glass-input h-10 w-full px-3 font-mono text-xs"
-                  >
-                    <option value="">Choose an available bed...</option>
-                    {transferTargets.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.bedNumber} · {b.wardTypeLabel} (₹{b.pricePerDay}/day)
+              {(modalAction.kind === "TRANSFER" ||
+                modalAction.kind === "TRANSFER_ICU") && (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="transfer-target-bed"
+                      className="text-xs font-bold text-[#0F172A]"
+                    >
+                      {modalAction.kind === "TRANSFER_ICU"
+                        ? "Select Available ICU Bed *"
+                        : "Select Target Available Bed *"}
+                    </label>
+                    <select
+                      id="transfer-target-bed"
+                      required
+                      value={targetBedId}
+                      onChange={(e) => setTargetBedId(e.target.value)}
+                      className="glass-input h-10 w-full px-3 font-mono text-xs"
+                    >
+                      <option value="">
+                        {transferTargets.length > 0
+                          ? modalAction.kind === "TRANSFER_ICU"
+                            ? "Choose an available ICU bed..."
+                            : "Choose an available bed..."
+                          : modalAction.kind === "TRANSFER_ICU"
+                            ? "No ICU beds available right now"
+                            : "No beds available"}
                       </option>
-                    ))}
-                  </select>
+                      {transferTargets.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.bedNumber} · {b.wardTypeLabel} (₹{b.pricePerDay}
+                          /day)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {modalAction.kind === "TRANSFER_ICU" && (
+                    <div className="space-y-1">
+                      <span className="text-xs font-bold text-[#0F172A]">
+                        ICU Priority *
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTransferPriority("CRITICAL")}
+                          className={`h-9 rounded-full border text-xs font-bold transition-all ${
+                            transferPriority === "CRITICAL"
+                              ? "border-[#E11D48] bg-[#E11D48] text-white shadow-sm"
+                              : "border-slate-200 bg-white text-[#881337]"
+                          }`}
+                        >
+                          Critical
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTransferPriority("HIGH")}
+                          className={`h-9 rounded-full border text-xs font-bold transition-all ${
+                            transferPriority === "HIGH"
+                              ? "border-amber-600 bg-amber-600 text-white shadow-sm"
+                              : "border-slate-200 bg-white text-amber-900"
+                          }`}
+                        >
+                          High
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1150,11 +1274,13 @@ export function BedBookingWorkspace({
                   id="modal-action-notes"
                   rows={2}
                   placeholder={
-                    modalAction.kind === "TRANSFER"
-                      ? "Reason for transfer..."
-                      : modalAction.kind === "DISCHARGE"
-                        ? "Discharge instructions or notes..."
-                        : "Reason for cancellation..."
+                    modalAction.kind === "TRANSFER_ICU"
+                      ? "Reason for emergency transfer to ICU..."
+                      : modalAction.kind === "TRANSFER"
+                        ? "Reason for transfer..."
+                        : modalAction.kind === "DISCHARGE"
+                          ? "Discharge instructions or notes..."
+                          : "Reason for cancellation..."
                   }
                   value={actionNotes}
                   onChange={(e) => setActionNotes(e.target.value)}
@@ -1175,16 +1301,21 @@ export function BedBookingWorkspace({
                   type="submit"
                   disabled={
                     actionBusy ||
-                    (modalAction.kind === "TRANSFER" && !targetBedId)
+                    ((modalAction.kind === "TRANSFER" ||
+                      modalAction.kind === "TRANSFER_ICU") &&
+                      !targetBedId)
                   }
                   className={`h-9 rounded-xl px-4 text-xs font-bold text-white ${
-                    modalAction.kind === "CANCEL"
+                    modalAction.kind === "CANCEL" ||
+                    modalAction.kind === "TRANSFER_ICU"
                       ? "bg-[#E11D48] hover:bg-[#BE123C]"
                       : "bg-[#00685F] hover:bg-[#00524B]"
                   }`}
                 >
                   {actionBusy ? (
                     <Loader2 className="size-3.5 animate-spin" />
+                  ) : modalAction.kind === "TRANSFER_ICU" ? (
+                    "Confirm Transfer to ICU"
                   ) : modalAction.kind === "TRANSFER" ? (
                     "Confirm Transfer"
                   ) : modalAction.kind === "DISCHARGE" ? (

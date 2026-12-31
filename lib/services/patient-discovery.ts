@@ -301,7 +301,9 @@ export async function getApprovedHospitalDetail(
           todayEstimatedWaitMinutes: todayQueueCount * AVG_CONSULTATION_MINUTES,
         };
       }),
-    beds: BED_CATEGORIES.filter((meta) => hasIcu || meta.type !== "ICU")
+    beds: BED_CATEGORIES.filter(
+      (meta) => meta.type !== "EMERGENCY" && (hasIcu || meta.type !== "ICU")
+    )
       .map((meta) =>
         hospital.beds.find((b) => b.type === meta.type && b.totalCount > 0)
       )

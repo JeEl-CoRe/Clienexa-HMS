@@ -52,11 +52,11 @@ export const BED_CATEGORIES: readonly BedCategoryMeta[] = [
   },
   {
     type: "EMERGENCY",
-    label: "Emergency Bed",
-    shortLabel: "Emergency",
-    defaultWard: "Emergency Bay",
-    defaultPricePerDay: 4500,
-    description: "24/7 acute stabilization and trauma observation beds.",
+    label: "ICU",
+    shortLabel: "ICU",
+    defaultWard: "Intensive Care Unit",
+    defaultPricePerDay: 9500,
+    description: "Legacy emergency category mapped to Intensive Care Unit.",
   },
 ] as const;
 

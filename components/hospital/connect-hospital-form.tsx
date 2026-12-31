@@ -97,13 +97,6 @@ const INITIAL_BED_CATEGORIES: BedCategoryDraft[] = [
     totalCount: "8",
     pricePerDay: String(BED_CATEGORIES[3].defaultPricePerDay),
   },
-  {
-    type: "EMERGENCY",
-    label: BED_CATEGORIES[4].label,
-    ward: BED_CATEGORIES[4].defaultWard,
-    totalCount: "5",
-    pricePerDay: String(BED_CATEGORIES[4].defaultPricePerDay),
-  },
 ];
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -141,7 +134,7 @@ export function ConnectHospitalForm(): React.JSX.Element {
   const [resolvedLabel, setResolvedLabel] = React.useState<string | null>(null);
   const [geocoding, setGeocoding] = React.useState(false);
 
-  // Initial 5 bed category counters
+  // Initial 4 bed category counters (General, Semi-Private, Private, ICU)
   const [bedCategories, setBedCategories] = React.useState<BedCategoryDraft[]>(
     INITIAL_BED_CATEGORIES
   );

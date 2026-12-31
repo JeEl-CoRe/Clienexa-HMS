@@ -31,13 +31,22 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (error instanceof Error) {
       if (error.message === "NO_ACTIVE_PLAN") {
         return NextResponse.json(
-          { error: "Activate a Monthly or Yearly plan before adding the ICU module." },
+          { error: "Activate a Monthly or Yearly plan before adding the Emergency & ICU module." },
           { status: 409 }
+        );
+      }
+      if (error.message === "HOSPITAL_NO_ICU_BEDS") {
+        return NextResponse.json(
+          {
+            error:
+              "Your hospital was connected without ICU beds. Emergency & ICU features require ICU beds configured on your hospital.",
+          },
+          { status: 400 }
         );
       }
       if (error.message === "ICU_ALREADY_ACTIVE") {
         return NextResponse.json(
-          { error: "The ICU Module is already active on your current plan." },
+          { error: "The Emergency & ICU Module is already active on your current plan." },
           { status: 409 }
         );
       }

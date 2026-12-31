@@ -31,6 +31,7 @@ interface ConsultationQueueProps {
   initialSummary: DoctorQueueSummary;
   initialAdmittedPatients: AdmittedPatientItem[];
   todayIsoDate: string;
+  hasIcu?: boolean;
 }
 
 type StatusTab = "CURRENT" | "ADMITTED" | "COMPLETED";
@@ -40,6 +41,7 @@ export function ConsultationQueue({
   initialSummary,
   initialAdmittedPatients,
   todayIsoDate,
+  hasIcu = false,
 }: ConsultationQueueProps): React.JSX.Element {
   const router = useRouter();
   const [appointments, setAppointments] =
@@ -288,6 +290,7 @@ export function ConsultationQueue({
       ) : tab === "ADMITTED" ? (
         <AdmittedPatientsWorkspace
           admittedPatients={admittedPatients}
+          hasIcu={hasIcu}
           onPrescriptionIssued={async (message) => {
             setFeedback(message);
             await syncQueue();

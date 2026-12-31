@@ -3,8 +3,13 @@ import { getBedCategoryLabel } from "@/lib/beds";
 import { getHospitalDateKey } from "@/lib/billing/calculations";
 import { prisma } from "@/lib/db";
 import { ensurePendingBillForDischargedBookingTx } from "@/lib/services/billing";
-import { isWalkInEmail } from "@/lib/services/patient-identity";
+import {
+  dateOfBirthFromAge,
+  isWalkInEmail,
+  resolveOrCreatePatientForWalkIn,
+} from "@/lib/services/patient-identity";
 import type {
+  CreateDirectIcuBookingInput,
   CreateRoutineBedBookingInput,
   TransferBedBookingInput,
 } from "@/lib/validators/bed-booking";
@@ -110,7 +115,7 @@ export interface BedBookingSummary {
   occupiedBeds: number;
   maintenanceBeds: number;
   activeRoutineCount: number;
-  activeEmergencyCount: number;
+  activeIcuCount: number;
 }
 
 export interface BedBookingDashboardPayload {
@@ -136,7 +141,7 @@ function isUniqueViolation(error: unknown): boolean {
   );
 }
 
-function buildBookingNumber(prefix: "BED" | "EBD"): string {
+function buildBookingNumber(prefix: "BED" | "ICU" | "EBD"): string {
   const year = new Date().getUTCFullYear();
   return `${prefix}-${year}-${randomBytes(3).toString("hex").toUpperCase()}`;
 }
@@ -278,7 +283,10 @@ export async function getHospitalBedBookingDashboard(
   const [physicalBeds, bookings, patients, pendingAdmissionRows, doctors] =
     await Promise.all([
       prisma.hospitalBed.findMany({
-        where: { hospitalId },
+        where: {
+          hospitalId,
+          wardType: { not: BedType.EMERGENCY },
+        },
         orderBy: [{ wardType: "asc" }, { bedNumber: "asc" }],
         include: {
           bookings: {
@@ -375,12 +383,12 @@ export async function getHospitalBedBookingDashboard(
   const maintenanceBeds = beds.filter((b) => b.status === "MAINTENANCE").length;
   const activeRoutineCount = formattedBookings.filter(
     (b) =>
-      b.bookingType === "ROUTINE" &&
+      b.bed.wardType !== "ICU" &&
       (b.status === "BOOKED" || b.status === "OCCUPIED")
   ).length;
-  const activeEmergencyCount = formattedBookings.filter(
+  const activeIcuCount = formattedBookings.filter(
     (b) =>
-      b.bookingType === "EMERGENCY" &&
+      b.bed.wardType === "ICU" &&
       (b.status === "BOOKED" || b.status === "OCCUPIED")
   ).length;
 
@@ -438,7 +446,7 @@ export async function getHospitalBedBookingDashboard(
       occupiedBeds,
       maintenanceBeds,
       activeRoutineCount,
-      activeEmergencyCount,
+      activeIcuCount,
     },
   };
 }
@@ -607,6 +615,153 @@ export async function createRoutineBedBooking(params: {
 }
 
 /**
+ * Receptionist: directly admit a patient manually into an ICU bed (Emergency & ICU workflow).
+ * Supports both quick-adding a new emergency patient and selecting an existing hospital patient.
+ */
+export async function createDirectIcuBooking(params: {
+  hospitalId: string;
+  receptionistUserId: string;
+  input: CreateDirectIcuBookingInput;
+}): Promise<BedBookingView> {
+  const now = new Date();
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      let patientId: string;
+
+      if (params.input.patientMode === "new" && params.input.newPatient) {
+        const resolved = await resolveOrCreatePatientForWalkIn(tx, {
+          hospitalId: params.hospitalId,
+          patientName: params.input.newPatient.name,
+          patientPhone: params.input.newPatient.phone,
+        });
+        patientId = resolved.patientId;
+
+        await tx.patientProfile.upsert({
+          where: { userId: patientId },
+          create: {
+            userId: patientId,
+            dateOfBirth: dateOfBirthFromAge(params.input.newPatient.age, now),
+            gender: params.input.newPatient.gender,
+          },
+          update: {
+            dateOfBirth: dateOfBirthFromAge(params.input.newPatient.age, now),
+            gender: params.input.newPatient.gender,
+          },
+        });
+      } else {
+        const existingPatient = await tx.user.findFirst({
+          where: {
+            id: params.input.patientId!,
+            role: Role.PATIENT,
+            isActive: true,
+          },
+          select: { id: true },
+        });
+        if (!existingPatient) throw new Error("PATIENT_NOT_FOUND");
+        patientId = existingPatient.id;
+      }
+
+      let doctorId: string | null = null;
+      if (params.input.doctorId) {
+        const doc = await tx.doctorProfile.findFirst({
+          where: {
+            id: params.input.doctorId,
+            hospitalId: params.hospitalId,
+            user: { isActive: true },
+          },
+          select: { id: true },
+        });
+        if (!doc) throw new Error("DOCTOR_NOT_IN_HOSPITAL");
+        doctorId = doc.id;
+      }
+
+      const bed = await tx.hospitalBed.findFirst({
+        where: {
+          id: params.input.bedId,
+          hospitalId: params.hospitalId,
+        },
+        select: { id: true, wardType: true, bedNumber: true },
+      });
+      if (!bed) throw new Error("BED_NOT_FOUND");
+      if (bed.wardType !== BedType.ICU) {
+        throw new Error("BED_NOT_ICU");
+      }
+
+      const locked = await tx.$executeRaw`
+        UPDATE "beds"
+        SET "status" = 'OCCUPIED'::"BedStatus", "updatedAt" = NOW()
+        WHERE "id" = ${bed.id}
+          AND "hospitalId" = ${params.hospitalId}
+          AND "status" = 'AVAILABLE'::"BedStatus"
+      `;
+      if (locked !== 1) throw new Error("BED_NOT_AVAILABLE");
+
+      const created = await tx.bedBooking.create({
+        data: {
+          bookingNumber: buildBookingNumber("ICU"),
+          hospitalId: params.hospitalId,
+          patientId,
+          bedId: bed.id,
+          doctorId,
+          bookingType: BedBookingType.EMERGENCY,
+          priority: params.input.priority as BedBookingPriority,
+          status: BedBookingStatus.OCCUPIED,
+          admissionDate: now,
+          expectedDischargeDate: null,
+          reason: params.input.reason,
+          notes: params.input.notes || null,
+          bookedById: params.receptionistUserId,
+          bookedByRole: Role.RECEPTIONIST,
+        },
+        include: BOOKING_INCLUDE,
+      });
+
+      // Mark any pending doctor admission request for this patient ALLOTTED
+      await tx.admissionRequest.updateMany({
+        where: {
+          hospitalId: params.hospitalId,
+          patientId,
+          status: AdmissionRequestStatus.PENDING_BED,
+        },
+        data: {
+          status: AdmissionRequestStatus.ALLOTTED,
+          allottedAt: now,
+        },
+      });
+
+      await syncLegacyBedCategoryCounter(tx, params.hospitalId, BedType.ICU);
+
+      await tx.auditLog.create({
+        data: {
+          actorId: params.receptionistUserId,
+          actorRole: Role.RECEPTIONIST,
+          action: "ICU_DIRECT_BOOKED",
+          entityType: "BedBooking",
+          entityId: created.id,
+          metadata: {
+            hospitalId: params.hospitalId,
+            bookingNumber: created.bookingNumber,
+            bedNumber: bed.bedNumber,
+            wardType: BedType.ICU,
+            priority: params.input.priority,
+            patientId,
+            quickAddedPatient: params.input.patientMode === "new",
+          },
+        },
+      });
+
+      return formatBedBookingRow(created);
+    });
+  } catch (error: unknown) {
+    if (isUniqueViolation(error)) {
+      throw new Error("BED_NOT_AVAILABLE");
+    }
+    throw error;
+  }
+}
+
+/**
  * Receptionist: transfer an active booking atomically to another available bed.
  */
 export async function transferBedBooking(params: {
@@ -670,8 +825,16 @@ export async function transferBedBooking(params: {
         data: { status: BedStatus.AVAILABLE },
       });
 
-      const prefix =
-        existing.bookingType === BedBookingType.EMERGENCY ? "EBD" : "BED";
+      const isTransferToIcu = targetBed.wardType === BedType.ICU;
+      const prefix = isTransferToIcu ? "ICU" : "BED";
+      const nextBookingType = isTransferToIcu
+        ? BedBookingType.EMERGENCY
+        : BedBookingType.ROUTINE;
+      const nextPriority: BedBookingPriority | null = isTransferToIcu
+        ? ((params.input.priority as BedBookingPriority | undefined) ??
+          existing.priority ??
+          BedBookingPriority.HIGH)
+        : null;
 
       const newBooking = await tx.bedBooking.create({
         data: {
@@ -680,11 +843,13 @@ export async function transferBedBooking(params: {
           patientId: existing.patientId,
           bedId: targetBed.id,
           doctorId: existing.doctorId,
-          bookingType: existing.bookingType,
-          priority: existing.priority,
-          status: existing.status,
+          bookingType: nextBookingType,
+          priority: nextPriority,
+          status: BedBookingStatus.OCCUPIED,
           admissionDate: existing.admissionDate,
-          expectedDischargeDate: existing.expectedDischargeDate,
+          expectedDischargeDate: isTransferToIcu
+            ? null
+            : existing.expectedDischargeDate,
           reason: existing.reason,
           notes: params.input.notes?.trim() || existing.notes,
           bookedById: params.actorUserId,

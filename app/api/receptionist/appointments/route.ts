@@ -8,6 +8,7 @@ import {
   listHospitalAppointments,
   listHospitalDoctors,
 } from "@/lib/services/receptionist-appointments";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { createManualAppointmentSchema } from "@/lib/validators/receptionist";
 
 export async function GET(): Promise<NextResponse> {
@@ -22,11 +23,17 @@ export async function GET(): Promise<NextResponse> {
   }
 
   const hospitalId = guard.user.hospitalId;
+  const hasIcu = await hospitalHasIcuAccess(hospitalId);
   const [appointments, doctors, hospitalBeds] = await Promise.all([
     listHospitalAppointments(hospitalId),
     listHospitalDoctors(hospitalId),
     prisma.bed.findMany({
-      where: { hospitalId },
+      where: {
+        hospitalId,
+        type: {
+          notIn: hasIcu ? ["EMERGENCY"] : ["EMERGENCY", "ICU"],
+        },
+      },
       select: {
         totalCount: true,
         occupiedCount: true,

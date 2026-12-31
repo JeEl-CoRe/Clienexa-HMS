@@ -29,6 +29,8 @@ export interface HospitalSubscriptionState {
   basePrice: number;
   icuAddonPrice: number;
   totalPrice: number;
+  hasIcuAddon: boolean;
+  hospitalHasIcuBeds: boolean;
   hasIcu: boolean;
   icuPurchasedAt: string | null;
   startsAt: string | null;
@@ -45,7 +47,6 @@ const DEFAULT_STARTER_BEDS: ReadonlyArray<{
   { type: BedType.SEMI_PRIVATE, totalCount: 5, pricePerDay: 3200 },
   { type: BedType.PRIVATE, totalCount: 4, pricePerDay: 5500 },
   { type: BedType.ICU, totalCount: 4, pricePerDay: 9500 },
-  { type: BedType.EMERGENCY, totalCount: 4, pricePerDay: 4500 },
 ];
 
 export async function seedStarterBedsForHospital(
@@ -92,24 +93,39 @@ export async function seedStarterBedsForHospital(
 export async function getHospitalSubscriptionState(
   hospitalId: string
 ): Promise<HospitalSubscriptionState> {
-  const [hospital, latestSub] = await Promise.all([
-    prisma.hospital.findUnique({
-      where: { id: hospitalId },
-      select: { id: true, name: true },
-    }),
-    prisma.subscription.findFirst({
-      where: { hospitalId },
-      orderBy: [{ createdAt: "desc" }],
-      include: {
-        addons: {
-          where: { addonCode: SubscriptionAddonCode.ICU, isActive: true },
-          take: 1,
+  const [hospital, latestSub, icuCategoryCount, icuPhysicalCount] =
+    await Promise.all([
+      prisma.hospital.findUnique({
+        where: { id: hospitalId },
+        select: { id: true, name: true },
+      }),
+      prisma.subscription.findFirst({
+        where: { hospitalId },
+        orderBy: [{ createdAt: "desc" }],
+        include: {
+          addons: {
+            where: { addonCode: SubscriptionAddonCode.ICU, isActive: true },
+            take: 1,
+          },
         },
-      },
-    }),
-  ]);
+      }),
+      prisma.bed.count({
+        where: {
+          hospitalId,
+          type: BedType.ICU,
+          totalCount: { gt: 0 },
+        },
+      }),
+      prisma.hospitalBed.count({
+        where: {
+          hospitalId,
+          wardType: BedType.ICU,
+        },
+      }),
+    ]);
 
   const hospitalName = hospital?.name ?? "Your Hospital";
+  const hospitalHasIcuBeds = icuCategoryCount > 0 || icuPhysicalCount > 0;
 
   if (!latestSub) {
     return {
@@ -123,6 +139,8 @@ export async function getHospitalSubscriptionState(
       basePrice: 0,
       icuAddonPrice: 0,
       totalPrice: 0,
+      hasIcuAddon: false,
+      hospitalHasIcuBeds,
       hasIcu: false,
       icuPurchasedAt: null,
       startsAt: null,
@@ -153,7 +171,9 @@ export async function getHospitalSubscriptionState(
 
   const hasActivePlan = effectiveStatus === "ACTIVE";
   const icuAddon = latestSub.addons[0] ?? null;
-  const hasIcu = hasActivePlan && Boolean(icuAddon);
+  const hasIcuAddon = hasActivePlan && Boolean(icuAddon);
+  // Dual Gate: BOTH active Emergency & ICU subscription add-on AND ICU beds configured on hospital
+  const hasIcu = hasIcuAddon && hospitalHasIcuBeds;
 
   return {
     hospitalId,
@@ -166,6 +186,8 @@ export async function getHospitalSubscriptionState(
     basePrice: latestSub.basePrice,
     icuAddonPrice: icuAddon?.price ?? 0,
     totalPrice: latestSub.totalPrice,
+    hasIcuAddon,
+    hospitalHasIcuBeds,
     hasIcu,
     icuPurchasedAt: icuAddon ? icuAddon.purchasedAt.toISOString() : null,
     startsAt: latestSub.startsAt.toISOString(),
@@ -188,6 +210,22 @@ export async function activateSubscriptionPlan(params: {
   planCode: SubscriptionPlanCode;
   includeIcu: boolean;
 }): Promise<HospitalSubscriptionState> {
+  if (params.includeIcu) {
+    const [totalBedsConfigured, icuConfigured] = await Promise.all([
+      prisma.bed.count({ where: { hospitalId: params.hospitalId } }),
+      prisma.bed.count({
+        where: {
+          hospitalId: params.hospitalId,
+          type: BedType.ICU,
+          totalCount: { gt: 0 },
+        },
+      }),
+    ]);
+    if (totalBedsConfigured > 0 && icuConfigured === 0) {
+      throw new Error("HOSPITAL_NO_ICU_BEDS");
+    }
+  }
+
   const now = new Date();
   const expiresAt = addPlanDuration(now, params.planCode);
   const plan = SUBSCRIPTION_PLANS[params.planCode];
@@ -272,7 +310,10 @@ export async function purchaseIcuAddon(params: {
   if (!current.hasActivePlan || !current.subscriptionId || !current.planCode) {
     throw new Error("NO_ACTIVE_PLAN");
   }
-  if (current.hasIcu) {
+  if (!current.hospitalHasIcuBeds) {
+    throw new Error("HOSPITAL_NO_ICU_BEDS");
+  }
+  if (current.hasIcuAddon) {
     throw new Error("ICU_ALREADY_ACTIVE");
   }
 

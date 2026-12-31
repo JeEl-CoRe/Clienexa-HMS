@@ -30,6 +30,7 @@ export function ChoosePlanView({
   currentSubscription,
 }: ChoosePlanViewProps): React.JSX.Element {
   const router = useRouter();
+  const canSelectIcu = currentSubscription.hospitalHasIcuBeds;
   const [includeIcuByPlan, setIncludeIcuByPlan] = React.useState<
     Record<SubscriptionPlanCode, boolean>
   >({
@@ -41,6 +42,7 @@ export function ChoosePlanView({
   );
 
   function toggleIcuForPlan(planCode: SubscriptionPlanCode): void {
+    if (!canSelectIcu) return;
     setIncludeIcuByPlan((prev) => ({
       ...prev,
       [planCode]: !prev[planCode],
@@ -49,16 +51,18 @@ export function ChoosePlanView({
 
   async function handlePay(planCode: SubscriptionPlanCode): Promise<void> {
     const plan = SUBSCRIPTION_PLANS[planCode];
-    const includeIcu = includeIcuByPlan[planCode];
+    const includeIcu = canSelectIcu && includeIcuByPlan[planCode];
     const icuPrice = includeIcu ? plan.icuAddonPrice : 0;
     const total = calculatePlanTotal(planCode, includeIcu);
 
     const coreListHtml = LOCKED_CORE_MODULES.map(
       (m) => `<li style="margin:2px 0;">✓ ${m.label}</li>`
     ).join("");
-    const icuHtml = includeIcu
-      ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${ICU_ADDON_CONFIG.name} (+${formatSubscriptionPrice(icuPrice)})</li>`
-      : `<li style="margin:4px 0;color:#64748B;">✗ ${ICU_ADDON_CONFIG.name} (Not selected — locked)</li>`;
+    const icuHtml = canSelectIcu
+      ? includeIcu
+        ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${ICU_ADDON_CONFIG.name} (+${formatSubscriptionPrice(icuPrice)})</li>`
+        : `<li style="margin:4px 0;color:#64748B;">✗ ${ICU_ADDON_CONFIG.name} (Not selected — locked)</li>`
+      : "";
 
     const confirm = await Swal.fire({
       title: `Confirm ${plan.name}`,
@@ -125,7 +129,13 @@ export function ChoosePlanView({
 
       await Swal.fire({
         title: "Payment Successful",
-        text: `${plan.name} is now active${includeIcu ? " with ICU Module unlocked" : " (ICU Module locked)"}!`,
+        text: `${plan.name} is now active${
+          canSelectIcu
+            ? includeIcu
+              ? " with Emergency & ICU Module unlocked"
+              : " (Emergency & ICU Module not selected)"
+            : ""
+        }!`,
         icon: "success",
         confirmButtonText: "Open Dashboard",
         confirmButtonColor: "#00685F",
@@ -166,7 +176,7 @@ export function ChoosePlanView({
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {(["MONTHLY", "YEARLY"] as const).map((code) => {
           const plan = SUBSCRIPTION_PLANS[code];
-          const includeIcu = includeIcuByPlan[code];
+          const includeIcu = canSelectIcu && includeIcuByPlan[code];
           const total = calculatePlanTotal(code, includeIcu);
           const isBusy = busyPlan === code;
 
@@ -202,9 +212,11 @@ export function ChoosePlanView({
                   </p>
                   <p className="mt-1 font-mono text-[11px] text-[#475569]">
                     Base {formatSubscriptionPrice(plan.basePrice)}
-                    {includeIcu
-                      ? ` + ICU ${formatSubscriptionPrice(plan.icuAddonPrice)}`
-                      : " · ICU not included"}
+                    {canSelectIcu
+                      ? includeIcu
+                        ? ` + Emergency & ICU ${formatSubscriptionPrice(plan.icuAddonPrice)}`
+                        : " · Emergency & ICU not included"
+                      : " · Core hospital modules"}
                   </p>
                 </div>
 
@@ -237,54 +249,56 @@ export function ChoosePlanView({
                       </li>
                     ))}
 
-                    {/* Optional Selectable ICU Module inside each Plan Card */}
-                    <li>
-                      <label
-                        className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
-                          includeIcu
-                            ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
-                            : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={includeIcu}
-                          onChange={() => toggleIcuForPlan(code)}
-                          className="sr-only"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
+                    {/* Optional Selectable Emergency & ICU Module inside each Plan Card (only when hospital has ICU beds) */}
+                    {canSelectIcu && (
+                      <li>
+                        <label
+                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                            includeIcu
+                              ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
+                              : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
+                          }`}
                         >
-                          {includeIcu ? (
-                            <Check
-                              className="size-4 text-[#00685F]"
-                              strokeWidth={2.75}
-                            />
-                          ) : (
-                            <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
-                          )}
-                        </span>
-                        <div className="flex-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
-                              <HeartPulse className="size-3.5 text-[#E11D48]" />
-                              {ICU_ADDON_CONFIG.name}
-                              <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
-                                Optional
+                          <input
+                            type="checkbox"
+                            checked={includeIcu}
+                            onChange={() => toggleIcuForPlan(code)}
+                            className="sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
+                          >
+                            {includeIcu ? (
+                              <Check
+                                className="size-4 text-[#00685F]"
+                                strokeWidth={2.75}
+                              />
+                            ) : (
+                              <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
+                            )}
+                          </span>
+                          <div className="flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
+                                <HeartPulse className="size-3.5 text-[#E11D48]" />
+                                {ICU_ADDON_CONFIG.name}
+                                <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
+                                  Optional
+                                </span>
                               </span>
-                            </span>
-                            <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
-                              +{formatSubscriptionPrice(plan.icuAddonPrice)}/
-                              {code === "YEARLY" ? "yr" : "mo"}
-                            </span>
+                              <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
+                                +{formatSubscriptionPrice(plan.icuAddonPrice)}/
+                                {code === "YEARLY" ? "yr" : "mo"}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#475569]">
+                              {ICU_ADDON_CONFIG.description}
+                            </p>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[#475569]">
-                            {ICU_ADDON_CONFIG.description}
-                          </p>
-                        </div>
-                      </label>
-                    </li>
+                        </label>
+                      </li>
+                    )}
                   </ul>
                 </div>
               </div>

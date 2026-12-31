@@ -15,6 +15,7 @@ export type PortalNavIcon =
   | "check-circle"
   | "layout-dashboard"
   | "bed-double"
+  | "heart-pulse"
   | "user-round";
 
 export interface PortalNavItem {
@@ -22,6 +23,7 @@ export interface PortalNavItem {
   href: string;
   icon: PortalNavIcon;
   description: string;
+  requiresEmergencyIcu?: boolean;
 }
 
 export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
@@ -90,6 +92,13 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       href: "/receptionist/bed-booking",
       icon: "bed-double",
       description: "Routine admission bed booking, transfer, discharge, availability & pricing settings",
+    },
+    {
+      label: "Emergency & ICU",
+      href: "/receptionist/emergency-icu",
+      icon: "heart-pulse",
+      description: "Direct manual ICU admission, ICU transfers & live ICU bed availability",
+      requiresEmergencyIcu: true,
     },
     {
       label: "Billing",

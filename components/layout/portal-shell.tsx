@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Compass,
   FileText,
+  HeartPulse,
   History,
   LayoutDashboard,
   Menu,
@@ -36,6 +37,7 @@ export interface PortalShellUser {
   email: string;
   role: AppRole;
   hospitalName: string | null;
+  hasEmergencyIcuAccess?: boolean;
 }
 
 interface PortalShellProps {
@@ -58,6 +60,7 @@ const ICON_MAP: Record<PortalNavIcon, React.ComponentType<{ className?: string }
   "check-circle": CheckCircle2,
   "layout-dashboard": LayoutDashboard,
   "bed-double": BedDouble,
+  "heart-pulse": HeartPulse,
   "user-round": UserRound,
 };
 
@@ -68,7 +71,9 @@ export function PortalShell({
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
-  const navItems = PORTAL_NAV_BY_ROLE[user.role];
+  const navItems = PORTAL_NAV_BY_ROLE[user.role].filter(
+    (item) => !item.requiresEmergencyIcu || Boolean(user.hasEmergencyIcuAccess)
+  );
   const rootHref = `/${user.role.toLowerCase()}`;
 
   function isRouteActive(href: string): boolean {

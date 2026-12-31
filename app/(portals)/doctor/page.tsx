@@ -4,6 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
 import { listDoctorAdmittedPatients } from "@/lib/services/doctor-admitted";
 import { listDoctorAppointments } from "@/lib/services/doctor-appointments";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 
 async function DoctorDashboardContent(): Promise<React.JSX.Element> {
   const user = await requireRole("DOCTOR");
@@ -18,18 +19,20 @@ async function DoctorDashboardContent(): Promise<React.JSX.Element> {
     );
   }
 
-  const [{ appointments, summary }, admittedPatients] = await Promise.all([
-    listDoctorAppointments({
-      doctorProfileId: user.doctorProfileId,
-      doctorUserId: user.id,
-      hospitalId: user.hospitalId,
-    }),
-    listDoctorAdmittedPatients({
-      doctorProfileId: user.doctorProfileId,
-      doctorUserId: user.id,
-      hospitalId: user.hospitalId,
-    }),
-  ]);
+  const [{ appointments, summary }, admittedPatients, hasIcu] =
+    await Promise.all([
+      listDoctorAppointments({
+        doctorProfileId: user.doctorProfileId,
+        doctorUserId: user.id,
+        hospitalId: user.hospitalId,
+      }),
+      listDoctorAdmittedPatients({
+        doctorProfileId: user.doctorProfileId,
+        doctorUserId: user.id,
+        hospitalId: user.hospitalId,
+      }),
+      hospitalHasIcuAccess(user.hospitalId),
+    ]);
 
   const todayIsoDate = new Date().toISOString().slice(0, 10);
 
@@ -39,6 +42,7 @@ async function DoctorDashboardContent(): Promise<React.JSX.Element> {
       initialSummary={summary}
       initialAdmittedPatients={admittedPatients}
       todayIsoDate={todayIsoDate}
+      hasIcu={hasIcu}
     />
   );
 }

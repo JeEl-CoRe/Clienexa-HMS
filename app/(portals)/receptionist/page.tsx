@@ -20,7 +20,12 @@ async function ReceptionistQueueContent(): Promise<React.JSX.Element> {
     const hospitalId = user.hospitalId;
     const [hospitalBeds, appointments, doctors] = await Promise.all([
       prisma.bed.findMany({
-        where: { hospitalId, ...(sub.hasIcu ? {} : { type: { not: "ICU" } }) },
+        where: {
+          hospitalId,
+          type: {
+            notIn: sub.hasIcu ? ["EMERGENCY"] : ["EMERGENCY", "ICU"],
+          },
+        },
         select: {
           totalCount: true,
           occupiedCount: true,

@@ -57,7 +57,7 @@ export const LOCKED_CORE_MODULES: readonly CoreModuleItem[] = [
   {
     code: "BED_BOOKING",
     label: "Bed Booking",
-    description: "General, Semi-Private, Private, and Emergency beds",
+    description: "General, Semi-Private, and Private inpatient beds",
   },
   {
     code: "BILLING",
@@ -93,9 +93,9 @@ export const SUBSCRIPTION_PLANS: Record<
 
 export const ICU_ADDON_CONFIG: SubscriptionAddonConfig = {
   code: "ICU",
-  name: "ICU Module",
+  name: "Emergency & ICU Module",
   description:
-    "Unlocks ICU beds across Receptionist Bed Booking, Bed Pricing, and Billing GST charges.",
+    "Unlocks the Emergency & ICU workflow (manual ICU admission + normal-bed-to-ICU transfer), ICU bed pricing, and ICU GST billing.",
   monthlyPrice: SUBSCRIPTION_PLANS.MONTHLY.icuAddonPrice,
   yearlyPrice: SUBSCRIPTION_PLANS.YEARLY.icuAddonPrice,
 };

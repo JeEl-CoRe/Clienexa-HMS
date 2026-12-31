@@ -51,6 +51,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     return NextResponse.json({ subscription }, { status: 200 });
   } catch (error: unknown) {
+    if (error instanceof Error && error.message === "HOSPITAL_NO_ICU_BEDS") {
+      return NextResponse.json(
+        {
+          error:
+            "Your hospital was connected without ICU beds. Emergency & ICU features require ICU beds configured on your hospital.",
+        },
+        { status: 400 }
+      );
+    }
     console.error("Activate subscription error:", error);
     return NextResponse.json(
       { error: "Unable to activate subscription plan right now." },

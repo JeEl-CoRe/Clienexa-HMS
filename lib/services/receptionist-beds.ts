@@ -109,7 +109,8 @@ export async function listHospitalBedCategories(
 
   const byType = new Map(rows.map((r) => [r.type, r]));
 
-  return BED_CATEGORIES.map((meta) => {
+  return BED_CATEGORIES.filter((meta) => meta.type !== "EMERGENCY").map(
+    (meta) => {
     const existing = byType.get(meta.type as BedType);
     if (!existing) {
       return {

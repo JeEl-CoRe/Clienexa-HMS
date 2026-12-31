@@ -58,7 +58,7 @@ export function MySubscriptionView({
           <div><strong>Current Plan:</strong> ${plan?.name ?? sub.planCode}</div>
           <div style="margin:6px 0;"><strong>Add-on:</strong> ${ICU_ADDON_CONFIG.name}</div>
           <div style="font-size:12px;color:#475569;margin-bottom:8px;">
-            Unlocks ICU immediately in Receptionist Bed Booking, Bed Pricing, and Billing GST settings.
+            Unlocks Emergency &amp; ICU admission, normal-bed-to-ICU transfer, ICU Bed Pricing, and Billing GST settings immediately.
           </div>
           <div style="border-top:1px solid #cbd5e1;padding-top:8px;display:flex;justify-content:space-between;font-size:15px;font-weight:800;color:#0f172a;">
             <span>Total Payable (Demo)</span>
@@ -111,7 +111,7 @@ export function MySubscriptionView({
       setSub(json.subscription);
       await Swal.fire({
         title: "Payment Successful",
-        text: "ICU Module is now unlocked across Bed Booking, Bed Pricing, and Billing!",
+        text: "Emergency & ICU Module is now unlocked across your hospital portal!",
         icon: "success",
         confirmButtonColor: "#00685F",
       });
@@ -229,60 +229,62 @@ export function MySubscriptionView({
         </div>
       </section>
 
-      {/* ICU Module Add-on Card */}
-      <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <HeartPulse className="size-5 text-[#E11D48]" />
-            <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
-              {ICU_ADDON_CONFIG.name}
-            </h3>
-            <span
-              className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
-                sub.hasIcu
-                  ? "bg-[#00685F] text-white"
-                  : "bg-amber-100 text-amber-900"
-              }`}
-            >
-              {sub.hasIcu ? "UNLOCKED" : "LOCKED"}
-            </span>
-          </div>
-          <p className="max-w-xl text-xs text-[#475569]">
-            {ICU_ADDON_CONFIG.description}
-          </p>
-          {sub.hasIcu && sub.icuPurchasedAt && (
-            <p className="font-mono text-[11px] text-[#00685F]">
-              Activated on {fmtDate(sub.icuPurchasedAt)}
+      {/* Emergency & ICU Module Add-on Card (ONLY shown if hospital configured ICU beds) */}
+      {sub.hospitalHasIcuBeds && (
+        <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <HeartPulse className="size-5 text-[#E11D48]" />
+              <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
+                {ICU_ADDON_CONFIG.name}
+              </h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                  sub.hasIcu
+                    ? "bg-[#00685F] text-white"
+                    : "bg-amber-100 text-amber-900"
+                }`}
+              >
+                {sub.hasIcu ? "UNLOCKED" : "LOCKED"}
+              </span>
+            </div>
+            <p className="max-w-xl text-xs text-[#475569]">
+              {ICU_ADDON_CONFIG.description}
             </p>
-          )}
-        </div>
-
-        {sub.hasIcu ? (
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-4 py-2 text-xs font-bold text-[#003732]">
-            <CheckCircle2 className="size-4 text-[#00685F]" />
-            ICU Active
+            {sub.hasIcu && sub.icuPurchasedAt && (
+              <p className="font-mono text-[11px] text-[#00685F]">
+                Activated on {fmtDate(sub.icuPurchasedAt)}
+              </p>
+            )}
           </div>
-        ) : sub.hasActivePlan ? (
-          <button
-            type="button"
-            disabled={buyingIcu}
-            onClick={() => void handleBuyIcu()}
-            className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
-          >
-            <CreditCard className="size-4" />
-            {buyingIcu
-              ? "Processing..."
-              : `Buy ICU Module (+${formatSubscriptionPrice(icuUpgradePrice)})`}
-          </button>
-        ) : (
-          <Link
-            href="/receptionist/choose-plan"
-            className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
-          >
-            Activate Plan First
-          </Link>
-        )}
-      </section>
+
+          {sub.hasIcu ? (
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-4 py-2 text-xs font-bold text-[#003732]">
+              <CheckCircle2 className="size-4 text-[#00685F]" />
+              Emergency &amp; ICU Active
+            </div>
+          ) : sub.hasActivePlan ? (
+            <button
+              type="button"
+              disabled={buyingIcu}
+              onClick={() => void handleBuyIcu()}
+              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
+            >
+              <CreditCard className="size-4" />
+              {buyingIcu
+                ? "Processing..."
+                : `Buy Emergency & ICU (+${formatSubscriptionPrice(icuUpgradePrice)})`}
+            </button>
+          ) : (
+            <Link
+              href="/receptionist/choose-plan"
+              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
+            >
+              Activate Plan First
+            </Link>
+          )}
+        </section>
+      )}
     </div>
   );
 }

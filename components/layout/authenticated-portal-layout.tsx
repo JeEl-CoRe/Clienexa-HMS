@@ -1,6 +1,7 @@
 import * as React from "react";
 import { type AppRole } from "@/lib/auth/constants";
 import { requireRole } from "@/lib/auth/guards";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { PortalShell } from "./portal-shell";
 
 interface AuthenticatedPortalLayoutProps {
@@ -13,6 +14,10 @@ async function VerifiedPortalWrapper({
   children,
 }: AuthenticatedPortalLayoutProps): Promise<React.JSX.Element> {
   const user = await requireRole(requiredRole);
+  const hasEmergencyIcuAccess =
+    (user.role === "RECEPTIONIST" || user.role === "DOCTOR") && user.hospitalId
+      ? await hospitalHasIcuAccess(user.hospitalId)
+      : false;
 
   return (
     <PortalShell
@@ -22,6 +27,7 @@ async function VerifiedPortalWrapper({
         email: user.email,
         role: user.role,
         hospitalName: user.hospitalName,
+        hasEmergencyIcuAccess,
       }}
     >
       {children}
