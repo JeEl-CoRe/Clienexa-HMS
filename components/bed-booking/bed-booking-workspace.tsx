@@ -10,8 +10,6 @@ import {
   Loader2,
   LogOut,
   Search,
-  Siren,
-  UserPlus,
   XCircle,
 } from "lucide-react";
 import { LiveSyncBadge } from "@/components/layout/live-sync-badge";
@@ -32,7 +30,6 @@ import type {
 } from "@/lib/services/bed-bookings";
 
 interface BedBookingWorkspaceProps {
-  mode: "RECEPTIONIST" | "DOCTOR";
   hospitalName: string;
   initialData: BedBookingDashboardPayload;
   hasIcu?: boolean;
@@ -42,11 +39,6 @@ const ROUTINE_WARDS = [
   { value: "GENERAL", label: "General" },
   { value: "SEMI_PRIVATE", label: "Semi-Private" },
   { value: "PRIVATE", label: "Private" },
-  { value: "ICU", label: "ICU" },
-] as const;
-
-const EMERGENCY_WARDS = [
-  { value: "EMERGENCY", label: "Emergency" },
   { value: "ICU", label: "ICU" },
 ] as const;
 
@@ -106,20 +98,16 @@ function statusBadgeClass(status: BedBookingView["status"]): string {
 }
 
 export function BedBookingWorkspace({
-  mode,
   hospitalName,
   initialData,
   hasIcu = true,
 }: BedBookingWorkspaceProps): React.JSX.Element {
   const router = useRouter();
-  const isDoctor = mode === "DOCTOR";
   const [icuEnabled, setIcuEnabled] = React.useState<boolean>(hasIcu);
 
   const [data, setData] =
     React.useState<BedBookingDashboardPayload>(initialData);
-  const [wardFilter, setWardFilter] = React.useState<string>(
-    isDoctor ? "EMERGENCY" : "ALL"
-  );
+  const [wardFilter, setWardFilter] = React.useState<string>("ALL");
   const [bedStatusFilter, setBedStatusFilter] = React.useState<
     "ALL" | "AVAILABLE" | "OCCUPIED" | "MAINTENANCE"
   >("ALL");
@@ -134,16 +122,12 @@ export function BedBookingWorkspace({
   // Receptionist routine admission state (strictly doctor-admitted patients awaiting a bed)
   const [patientSearch, setPatientSearch] = React.useState("");
   const [patientId, setPatientId] = React.useState(
-    isDoctor
-      ? (initialData.patients[0]?.id ?? "")
-      : (initialData.pendingAdmissions[0]?.patientId ?? "")
+    initialData.pendingAdmissions[0]?.patientId ?? ""
   );
-  const [wardType, setWardType] = React.useState<string>(
-    isDoctor ? "EMERGENCY" : "GENERAL"
-  );
+  const [wardType, setWardType] = React.useState<string>("GENERAL");
   const [bedId, setBedId] = React.useState<string>("");
   const [doctorId, setDoctorId] = React.useState<string>(
-    (!isDoctor && initialData.pendingAdmissions[0]?.doctorId) ||
+    initialData.pendingAdmissions[0]?.doctorId ||
       initialData.doctors[0]?.id ||
       ""
   );
@@ -152,23 +136,9 @@ export function BedBookingWorkspace({
   const [expectedDischargeDate, setExpectedDischargeDate] =
     React.useState<string>(() => getDatePlusDays(3));
   const [reason, setReason] = React.useState(
-    !isDoctor ? (initialData.pendingAdmissions[0]?.reason ?? "") : ""
+    initialData.pendingAdmissions[0]?.reason ?? ""
   );
   const [notes, setNotes] = React.useState("");
-
-  // Doctor emergency extra state
-  const [patientMode, setPatientMode] = React.useState<"existing" | "new">(
-    initialData.patients.length > 0 ? "existing" : "new"
-  );
-  const [newName, setNewName] = React.useState("");
-  const [newPhone, setNewPhone] = React.useState("");
-  const [newAge, setNewAge] = React.useState("");
-  const [newGender, setNewGender] = React.useState<"Male" | "Female" | "Other">(
-    "Male"
-  );
-  const [priority, setPriority] = React.useState<"CRITICAL" | "HIGH">(
-    "CRITICAL"
-  );
 
   // Action modal (Transfer / Discharge / Cancel)
   const [modalAction, setModalAction] = React.useState<ModalAction | null>(
@@ -196,14 +166,6 @@ export function BedBookingWorkspace({
     intervalMs: 5000,
   });
 
-  const filteredPatients = React.useMemo(() => {
-    const q = patientSearch.trim().toLowerCase();
-    if (!q) return data.patients;
-    return data.patients.filter((p) =>
-      [p.name, p.phone ?? "", p.email].join(" ").toLowerCase().includes(q)
-    );
-  }, [data.patients, patientSearch]);
-
   const filteredPendingAdmissions = React.useMemo(() => {
     const q = patientSearch.trim().toLowerCase();
     if (!q) return data.pendingAdmissions;
@@ -217,12 +179,11 @@ export function BedBookingWorkspace({
 
   // Derived active patient selection for Receptionist: automatically clears once a bed is allotted
   const effectivePatientId = React.useMemo(() => {
-    if (isDoctor) return patientId;
     if (data.pendingAdmissions.some((p) => p.patientId === patientId)) {
       return patientId;
     }
     return data.pendingAdmissions[0]?.patientId ?? "";
-  }, [isDoctor, patientId, data.pendingAdmissions]);
+  }, [patientId, data.pendingAdmissions]);
 
   function handleSelectReceptionistPatient(nextPatientId: string): void {
     setPatientId(nextPatientId);
@@ -236,11 +197,8 @@ export function BedBookingWorkspace({
   }
 
   const visibleWardOptions = React.useMemo(
-    () =>
-      (isDoctor ? EMERGENCY_WARDS : ROUTINE_WARDS).filter(
-        (w) => icuEnabled || w.value !== "ICU"
-      ),
-    [isDoctor, icuEnabled]
+    () => ROUTINE_WARDS.filter((w) => icuEnabled || w.value !== "ICU"),
+    [icuEnabled]
   );
 
   const visibleWardFilters = React.useMemo(
@@ -249,11 +207,7 @@ export function BedBookingWorkspace({
   );
 
   const effectiveWardType =
-    !icuEnabled && wardType === "ICU"
-      ? isDoctor
-        ? "EMERGENCY"
-        : "GENERAL"
-      : wardType;
+    !icuEnabled && wardType === "ICU" ? "GENERAL" : wardType;
 
   const wardBeds = React.useMemo(
     () => data.beds.filter((b) => b.wardType === effectiveWardType),
@@ -329,44 +283,19 @@ export function BedBookingWorkspace({
     setSubmitting(true);
 
     try {
-      const endpoint = isDoctor
-        ? "/api/doctor/emergency-beds"
-        : "/api/receptionist/bed-bookings";
-
-      const payload = isDoctor
-        ? {
-            patientMode,
-            patientId: patientMode === "existing" ? patientId : undefined,
-            newPatient:
-              patientMode === "new"
-                ? {
-                    name: newName,
-                    phone: newPhone,
-                    age: Number(newAge),
-                    gender: newGender,
-                  }
-                : undefined,
-            wardType: effectiveWardType,
-            bedId: effectiveBedId,
-            priority,
-            reason,
-            notes,
-          }
-        : {
-            patientId: effectivePatientId,
-            wardType: effectiveWardType,
-            bedId: effectiveBedId,
-            doctorId,
-            admissionDate,
-            expectedDischargeDate,
-            reason,
-            notes,
-          };
-
-      const res = await fetch(endpoint, {
+      const res = await fetch("/api/receptionist/bed-bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          patientId: effectivePatientId,
+          wardType: effectiveWardType,
+          bedId: effectiveBedId,
+          doctorId,
+          admissionDate,
+          expectedDischargeDate,
+          reason,
+          notes,
+        }),
       });
       const json = (await res.json()) as {
         booking?: BedBookingView;
@@ -379,21 +308,12 @@ export function BedBookingWorkspace({
       }
 
       setSuccessMsg(
-        isDoctor
-          ? `Emergency bed ${json.booking.bed.bedNumber} booked immediately (${json.booking.bookingNumber}) for ${json.booking.patient.name} · Priority: ${json.booking.priority}.`
-          : `Bed ${json.booking.bed.bedNumber} allotted (${json.booking.bookingNumber}) to ${json.booking.patient.name} · Removed from pending doctor admissions.`
+        `Bed ${json.booking.bed.bedNumber} allotted (${json.booking.bookingNumber}) to ${json.booking.patient.name} · Removed from pending doctor admissions.`
       );
       setBedId("");
-      if (!isDoctor) {
-        setPatientId("");
-      }
+      setPatientId("");
       setReason("");
       setNotes("");
-      if (isDoctor && patientMode === "new") {
-        setNewName("");
-        setNewPhone("");
-        setNewAge("");
-      }
       await syncDashboard();
       router.refresh();
     } catch {
@@ -468,26 +388,13 @@ export function BedBookingWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="inline-flex items-center gap-1.5 rounded-full border border-[#00685F]/30 bg-[#E6F4F1]/85 px-3 py-0.5 font-mono text-[11px] font-bold text-[#003732]">
-            {isDoctor ? (
-              <>
-                <Siren className="size-3.5 text-[#E11D48]" />
-                EMERGENCY &amp; ICU ADMISSION
-              </>
-            ) : (
-              <>
-                <BedDouble className="size-3.5 text-[#00685F]" />
-                ROUTINE INPATIENT ADMISSION
-              </>
-            )}
+            <BedDouble className="size-3.5 text-[#00685F]" />
+            ROUTINE INPATIENT ADMISSION
           </div>
-          <h1 className="editorial-heading mt-1.5">
-            {isDoctor ? "Emergency Bed Booking" : "Bed Booking"}
-          </h1>
+          <h1 className="editorial-heading mt-1.5">Bed Booking</h1>
           <p className="text-sm text-[#475569]">
-            {hospitalName} ·{" "}
-            {isDoctor
-              ? "Book Emergency or ICU beds immediately and manage active transfers or discharges."
-              : "Assign routine admission beds, monitor live occupancy, and transfer, discharge, or cancel bookings."}
+            {hospitalName} · Assign routine admission beds, monitor live
+            occupancy, and transfer, discharge, or cancel bookings.
           </p>
         </div>
 
@@ -569,162 +476,12 @@ export function BedBookingWorkspace({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-3.5">
           <h2 className="font-sans text-lg font-extrabold text-[#0F172A]">
-            {isDoctor
-              ? "Immediate Emergency / ICU Bed Booking"
-              : "New Routine Admission Booking"}
+            New Routine Admission Booking
           </h2>
-
-          {isDoctor && (
-            <div className="flex items-center gap-1.5 rounded-full border border-white/80 bg-white/40 p-1">
-              <button
-                type="button"
-                onClick={() => setPatientMode("existing")}
-                className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                  patientMode === "existing"
-                    ? "bg-[#00685F] text-white"
-                    : "text-[#475569] hover:text-[#0F172A]"
-                }`}
-              >
-                Existing Patient
-              </button>
-              <button
-                type="button"
-                onClick={() => setPatientMode("new")}
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                  patientMode === "new"
-                    ? "bg-[#00685F] text-white"
-                    : "text-[#475569] hover:text-[#0F172A]"
-                }`}
-              >
-                <UserPlus className="size-3.5" />
-                Quick Add Patient
-              </button>
-            </div>
-          )}
         </div>
 
-        {/* Patient Selection or Quick Add */}
-        {isDoctor && patientMode === "new" ? (
-          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#00685F]/20 bg-[#E6F4F1]/40 p-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1">
-              <label
-                htmlFor="eb-new-name"
-                className="text-xs font-bold text-[#0F172A]"
-              >
-                Patient Full Name *
-              </label>
-              <input
-                id="eb-new-name"
-                required
-                placeholder="e.g. Ramesh Kumar"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                className="glass-input h-10 w-full px-3 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="eb-new-phone"
-                className="text-xs font-bold text-[#0F172A]"
-              >
-                Phone Number *
-              </label>
-              <input
-                id="eb-new-phone"
-                required
-                placeholder="+91-9876543210"
-                value={newPhone}
-                onChange={(e) => setNewPhone(e.target.value)}
-                className="glass-input h-10 w-full px-3 font-mono text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="eb-new-age"
-                className="text-xs font-bold text-[#0F172A]"
-              >
-                Age (Years) *
-              </label>
-              <input
-                id="eb-new-age"
-                type="number"
-                required
-                min={0}
-                max={130}
-                placeholder="45"
-                value={newAge}
-                onChange={(e) => setNewAge(e.target.value)}
-                className="glass-input h-10 w-full px-3 font-mono text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="eb-new-gender"
-                className="text-xs font-bold text-[#0F172A]"
-              >
-                Gender *
-              </label>
-              <select
-                id="eb-new-gender"
-                value={newGender}
-                onChange={(e) =>
-                  setNewGender(e.target.value as "Male" | "Female" | "Other")
-                }
-                className="glass-input h-10 w-full px-3 text-xs"
-              >
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-          </div>
-        ) : isDoctor ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="space-y-1">
-              <label
-                htmlFor="bb-patient-search"
-                className="text-xs font-bold text-[#0F172A]"
-              >
-                Filter Patient List
-              </label>
-              <div className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-3 z-10 size-3.5 text-[#475569]" />
-                <input
-                  id="bb-patient-search"
-                  placeholder="Search by patient name or phone..."
-                  value={patientSearch}
-                  onChange={(e) => setPatientSearch(e.target.value)}
-                  className="glass-input h-10 w-full pr-3 pl-9 text-xs"
-                />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="bb-patient"
-                className="text-xs font-bold text-[#0F172A]"
-              >
-                Patient *
-              </label>
-              <select
-                id="bb-patient"
-                required
-                value={patientId}
-                onChange={(e) => setPatientId(e.target.value)}
-                className="glass-input h-10 w-full px-3 text-xs"
-              >
-                <option value="">Select a patient...</option>
-                {filteredPatients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                    {p.phone ? ` · ${p.phone}` : ""}
-                    {p.isWalkIn ? " (Walk-In)" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
+        {/* Doctor-Admitted Patient Selection */}
+        <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#00685F]/25 bg-[#E6F4F1]/65 px-4 py-2.5 text-xs">
               <span className="font-bold text-[#003732]">
                 Doctor-Admitted Patients Waiting for Bed Allotment
@@ -787,9 +544,8 @@ export function BedBookingWorkspace({
               </div>
             )}
           </div>
-        )}
 
-        {/* Ward, Bed, Doctor / Priority */}
+        {/* Ward, Bed, Doctor & Dates */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1">
             <label
@@ -846,100 +602,63 @@ export function BedBookingWorkspace({
             </select>
           </div>
 
-          {isDoctor ? (
-            <div className="space-y-1 sm:col-span-2">
+          <div className="space-y-1">
+            <label
+              htmlFor="bb-doctor"
+              className="text-xs font-bold text-[#0F172A]"
+            >
+              Attending Doctor *
+            </label>
+            <select
+              id="bb-doctor"
+              required
+              value={doctorId}
+              onChange={(e) => setDoctorId(e.target.value)}
+              className="glass-input h-10 w-full px-3 text-xs"
+            >
+              <option value="">Select doctor...</option>
+              {data.doctors.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.specialization})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
               <label
-                htmlFor="eb-priority"
+                htmlFor="bb-adm-date"
                 className="text-xs font-bold text-[#0F172A]"
               >
-                Emergency Priority *
+                Admission *
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPriority("CRITICAL")}
-                  className={`h-10 rounded-full border text-xs font-bold transition-all ${
-                    priority === "CRITICAL"
-                      ? "border-[#E11D48] bg-[#E11D48] text-white shadow-sm"
-                      : "border-white/80 bg-white/50 text-[#881337]"
-                  }`}
-                >
-                  Critical
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPriority("HIGH")}
-                  className={`h-10 rounded-full border text-xs font-bold transition-all ${
-                    priority === "HIGH"
-                      ? "border-amber-600 bg-amber-600 text-white shadow-sm"
-                      : "border-white/80 bg-white/50 text-amber-900"
-                  }`}
-                >
-                  High
-                </button>
-              </div>
+              <input
+                id="bb-adm-date"
+                type="date"
+                required
+                value={admissionDate}
+                onChange={(e) => setAdmissionDate(e.target.value)}
+                className="glass-input h-10 w-full px-2 font-mono text-[11px]"
+              />
             </div>
-          ) : (
-            <>
-              <div className="space-y-1">
-                <label
-                  htmlFor="bb-doctor"
-                  className="text-xs font-bold text-[#0F172A]"
-                >
-                  Attending Doctor *
-                </label>
-                <select
-                  id="bb-doctor"
-                  required
-                  value={doctorId}
-                  onChange={(e) => setDoctorId(e.target.value)}
-                  className="glass-input h-10 w-full px-3 text-xs"
-                >
-                  <option value="">Select doctor...</option>
-                  {data.doctors.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.specialization})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="bb-adm-date"
-                    className="text-xs font-bold text-[#0F172A]"
-                  >
-                    Admission *
-                  </label>
-                  <input
-                    id="bb-adm-date"
-                    type="date"
-                    required
-                    value={admissionDate}
-                    onChange={(e) => setAdmissionDate(e.target.value)}
-                    className="glass-input h-10 w-full px-2 font-mono text-[11px]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label
-                    htmlFor="bb-dis-date"
-                    className="text-xs font-bold text-[#0F172A]"
-                  >
-                    Exp. Discharge *
-                  </label>
-                  <input
-                    id="bb-dis-date"
-                    type="date"
-                    required
-                    min={admissionDate}
-                    value={expectedDischargeDate}
-                    onChange={(e) => setExpectedDischargeDate(e.target.value)}
-                    className="glass-input h-10 w-full px-2 font-mono text-[11px]"
-                  />
-                </div>
-              </div>
-            </>
-          )}
+            <div className="space-y-1">
+              <label
+                htmlFor="bb-dis-date"
+                className="text-xs font-bold text-[#0F172A]"
+              >
+                Exp. Discharge *
+              </label>
+              <input
+                id="bb-dis-date"
+                type="date"
+                required
+                min={admissionDate}
+                value={expectedDischargeDate}
+                onChange={(e) => setExpectedDischargeDate(e.target.value)}
+                className="glass-input h-10 w-full px-2 font-mono text-[11px]"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Reason & Notes */}
@@ -949,16 +668,12 @@ export function BedBookingWorkspace({
               htmlFor="bb-reason"
               className="text-xs font-bold text-[#0F172A]"
             >
-              {isDoctor ? "Emergency Reason *" : "Reason for Admission *"}
+              Reason for Admission *
             </label>
             <input
               id="bb-reason"
               required
-              placeholder={
-                isDoctor
-                  ? "e.g. Acute cardiac distress / trauma stabilization"
-                  : "e.g. Post-surgery recovery & observation"
-              }
+              placeholder="e.g. Post-surgery recovery & observation"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               className="glass-input h-10 w-full px-3 text-xs"
@@ -988,23 +703,14 @@ export function BedBookingWorkspace({
               submitting ||
               availableWardBeds.length === 0 ||
               !effectiveBedId ||
-              (!isDoctor && !effectivePatientId)
+              !effectivePatientId
             }
-            className={`inline-flex h-11 items-center gap-2 rounded-full px-6 text-sm font-bold text-white shadow-sm transition-all disabled:opacity-50 ${
-              isDoctor
-                ? "bg-[#E11D48] hover:bg-[#BE123C]"
-                : "glass-btn-primary"
-            }`}
+            className="glass-btn-primary inline-flex h-11 items-center gap-2 rounded-full px-6 text-sm font-bold text-white shadow-sm transition-all disabled:opacity-50"
           >
             {submitting ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
                 Booking Bed...
-              </>
-            ) : isDoctor ? (
-              <>
-                <Siren className="size-4" />
-                Book Emergency Bed Immediately
               </>
             ) : (
               <>
@@ -1231,11 +937,7 @@ export function BedBookingWorkspace({
           {visibleBedsGrid.map((bed: PhysicalBedView) => {
             const isAvailable = bed.status === "AVAILABLE";
             const isSelected = effectiveBedId === bed.id;
-            const canQuickPick =
-              isAvailable &&
-              (isDoctor
-                ? bed.wardType === "EMERGENCY" || bed.wardType === "ICU"
-                : bed.wardType !== "EMERGENCY");
+            const canQuickPick = isAvailable && bed.wardType !== "EMERGENCY";
 
             return (
               <button

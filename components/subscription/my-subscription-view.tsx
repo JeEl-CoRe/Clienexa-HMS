@@ -58,7 +58,7 @@ export function MySubscriptionView({
           <div><strong>Current Plan:</strong> ${plan?.name ?? sub.planCode}</div>
           <div style="margin:6px 0;"><strong>Add-on:</strong> ${ICU_ADDON_CONFIG.name}</div>
           <div style="font-size:12px;color:#475569;margin-bottom:8px;">
-            Unlocks ICU immediately in Receptionist Bed Booking, Doctor Emergency Booking, Bed Pricing, and Billing GST settings.
+            Unlocks ICU immediately in Receptionist Bed Booking, Bed Pricing, and Billing GST settings.
           </div>
           <div style="border-top:1px solid #cbd5e1;padding-top:8px;display:flex;justify-content:space-between;font-size:15px;font-weight:800;color:#0f172a;">
             <span>Total Payable (Demo)</span>
@@ -111,7 +111,7 @@ export function MySubscriptionView({
       setSub(json.subscription);
       await Swal.fire({
         title: "Payment Successful",
-        text: "ICU Module is now unlocked across Bed Booking, Doctor Emergency Booking, Bed Pricing, and Billing!",
+        text: "ICU Module is now unlocked across Bed Booking, Bed Pricing, and Billing!",
         icon: "success",
         confirmButtonColor: "#00685F",
       });

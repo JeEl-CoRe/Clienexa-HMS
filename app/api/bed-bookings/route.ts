@@ -4,7 +4,7 @@ import { getHospitalBedBookingDashboard } from "@/lib/services/bed-bookings";
 import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 
 export async function GET(): Promise<NextResponse> {
-  const guard = await requireApiRole(["RECEPTIONIST", "DOCTOR"]);
+  const guard = await requireApiRole(["RECEPTIONIST"]);
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {

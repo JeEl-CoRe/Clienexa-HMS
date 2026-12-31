@@ -3,13 +3,8 @@ import { getBedCategoryLabel } from "@/lib/beds";
 import { getHospitalDateKey } from "@/lib/billing/calculations";
 import { prisma } from "@/lib/db";
 import { ensurePendingBillForDischargedBookingTx } from "@/lib/services/billing";
-import {
-  dateOfBirthFromAge,
-  isWalkInEmail,
-  resolveOrCreatePatientForWalkIn,
-} from "@/lib/services/patient-identity";
+import { isWalkInEmail } from "@/lib/services/patient-identity";
 import type {
-  CreateEmergencyBedBookingInput,
   CreateRoutineBedBookingInput,
   TransferBedBookingInput,
 } from "@/lib/validators/bed-booking";
@@ -612,146 +607,13 @@ export async function createRoutineBedBooking(params: {
 }
 
 /**
- * Doctor: immediately book an Emergency or ICU bed (with optional Quick Add New Patient).
- */
-export async function createEmergencyBedBooking(params: {
-  hospitalId: string;
-  doctorUserId: string;
-  doctorProfileId: string;
-  input: CreateEmergencyBedBookingInput;
-}): Promise<BedBookingView> {
-  const now = new Date();
-
-  try {
-    return await prisma.$transaction(async (tx) => {
-      let patientId: string;
-
-      if (params.input.patientMode === "new" && params.input.newPatient) {
-        const resolved = await resolveOrCreatePatientForWalkIn(tx, {
-          hospitalId: params.hospitalId,
-          patientName: params.input.newPatient.name,
-          patientPhone: params.input.newPatient.phone,
-        });
-        patientId = resolved.patientId;
-
-        await tx.patientProfile.upsert({
-          where: { userId: patientId },
-          create: {
-            userId: patientId,
-            dateOfBirth: dateOfBirthFromAge(params.input.newPatient.age, now),
-            gender: params.input.newPatient.gender,
-          },
-          update: {
-            dateOfBirth: dateOfBirthFromAge(params.input.newPatient.age, now),
-            gender: params.input.newPatient.gender,
-          },
-        });
-      } else {
-        const existingPatient = await tx.user.findFirst({
-          where: {
-            id: params.input.patientId!,
-            role: Role.PATIENT,
-            isActive: true,
-          },
-          select: { id: true },
-        });
-        if (!existingPatient) throw new Error("PATIENT_NOT_FOUND");
-        patientId = existingPatient.id;
-      }
-
-      const bed = await tx.hospitalBed.findFirst({
-        where: {
-          id: params.input.bedId,
-          hospitalId: params.hospitalId,
-        },
-        select: { id: true, wardType: true, bedNumber: true },
-      });
-      if (!bed) throw new Error("BED_NOT_FOUND");
-      if (bed.wardType !== (params.input.wardType as BedType)) {
-        throw new Error("BED_WARD_MISMATCH");
-      }
-
-      const locked = await tx.$executeRaw`
-        UPDATE "beds"
-        SET "status" = 'OCCUPIED'::"BedStatus", "updatedAt" = NOW()
-        WHERE "id" = ${bed.id}
-          AND "hospitalId" = ${params.hospitalId}
-          AND "status" = 'AVAILABLE'::"BedStatus"
-      `;
-      if (locked !== 1) throw new Error("BED_NOT_AVAILABLE");
-
-      const created = await tx.bedBooking.create({
-        data: {
-          bookingNumber: buildBookingNumber("EBD"),
-          hospitalId: params.hospitalId,
-          patientId,
-          bedId: bed.id,
-          doctorId: params.doctorProfileId,
-          bookingType: BedBookingType.EMERGENCY,
-          priority: params.input.priority as BedBookingPriority,
-          status: BedBookingStatus.OCCUPIED,
-          admissionDate: now,
-          expectedDischargeDate: null,
-          reason: params.input.reason,
-          notes: params.input.notes || null,
-          bookedById: params.doctorUserId,
-          bookedByRole: Role.DOCTOR,
-        },
-        include: BOOKING_INCLUDE,
-      });
-
-      // Also mark any pending doctor admission request for this patient ALLOTTED
-      await tx.admissionRequest.updateMany({
-        where: {
-          hospitalId: params.hospitalId,
-          patientId,
-          status: AdmissionRequestStatus.PENDING_BED,
-        },
-        data: {
-          status: AdmissionRequestStatus.ALLOTTED,
-          allottedAt: now,
-        },
-      });
-
-      await syncLegacyBedCategoryCounter(tx, params.hospitalId, bed.wardType);
-
-      await tx.auditLog.create({
-        data: {
-          actorId: params.doctorUserId,
-          actorRole: Role.DOCTOR,
-          action: "EMERGENCY_BED_BOOKED",
-          entityType: "BedBooking",
-          entityId: created.id,
-          metadata: {
-            hospitalId: params.hospitalId,
-            bookingNumber: created.bookingNumber,
-            bedNumber: bed.bedNumber,
-            wardType: bed.wardType,
-            priority: params.input.priority,
-            patientId,
-            quickAddedPatient: params.input.patientMode === "new",
-          },
-        },
-      });
-
-      return formatBedBookingRow(created);
-    });
-  } catch (error: unknown) {
-    if (isUniqueViolation(error)) {
-      throw new Error("BED_NOT_AVAILABLE");
-    }
-    throw error;
-  }
-}
-
-/**
- * Receptionist or Doctor: transfer an active booking atomically to another available bed.
+ * Receptionist: transfer an active booking atomically to another available bed.
  */
 export async function transferBedBooking(params: {
   bookingId: string;
   hospitalId: string;
   actorUserId: string;
-  actorRole: "RECEPTIONIST" | "DOCTOR";
+  actorRole: "RECEPTIONIST";
   input: TransferBedBookingInput;
 }): Promise<BedBookingView> {
   try {
@@ -873,13 +735,13 @@ export async function transferBedBooking(params: {
 }
 
 /**
- * Receptionist or Doctor: discharge an active booking and release the bed immediately.
+ * Receptionist: discharge an active booking and release the bed immediately.
  */
 export async function dischargeBedBooking(params: {
   bookingId: string;
   hospitalId: string;
   actorUserId: string;
-  actorRole: "RECEPTIONIST" | "DOCTOR";
+  actorRole: "RECEPTIONIST";
   notes?: string;
 }): Promise<BedBookingView> {
   return prisma.$transaction(async (tx) => {
@@ -949,13 +811,13 @@ export async function dischargeBedBooking(params: {
 }
 
 /**
- * Receptionist or Doctor: cancel an active booking and release the bed immediately.
+ * Receptionist: cancel an active booking and release the bed immediately.
  */
 export async function cancelBedBooking(params: {
   bookingId: string;
   hospitalId: string;
   actorUserId: string;
-  actorRole: "RECEPTIONIST" | "DOCTOR";
+  actorRole: "RECEPTIONIST";
   notes?: string;
 }): Promise<BedBookingView> {
   return prisma.$transaction(async (tx) => {

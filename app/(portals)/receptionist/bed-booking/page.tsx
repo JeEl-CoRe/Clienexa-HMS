@@ -41,7 +41,6 @@ async function ReceptionistBedBookingContent(): Promise<React.JSX.Element> {
 
   return (
     <BedBookingWorkspace
-      mode="RECEPTIONIST"
       hospitalName={user.hospitalName ?? "Your Hospital"}
       initialData={initialData}
       hasIcu={sub.hasIcu}

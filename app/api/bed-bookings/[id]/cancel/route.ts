@@ -15,7 +15,7 @@ export async function PATCH(
     );
   }
 
-  const guard = await requireApiRole(["RECEPTIONIST", "DOCTOR"]);
+  const guard = await requireApiRole(["RECEPTIONIST"]);
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {
@@ -48,7 +48,7 @@ export async function PATCH(
       bookingId: id,
       hospitalId: guard.user.hospitalId,
       actorUserId: guard.user.id,
-      actorRole: guard.user.role as "RECEPTIONIST" | "DOCTOR",
+      actorRole: "RECEPTIONIST",
       notes,
     });
     return NextResponse.json({ booking }, { status: 200 });

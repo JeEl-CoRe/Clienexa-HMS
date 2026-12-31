@@ -17,7 +17,7 @@ export async function POST(
     );
   }
 
-  const guard = await requireApiRole(["RECEPTIONIST", "DOCTOR"]);
+  const guard = await requireApiRole(["RECEPTIONIST"]);
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {
@@ -68,7 +68,7 @@ export async function POST(
       bookingId: id,
       hospitalId: guard.user.hospitalId,
       actorUserId: guard.user.id,
-      actorRole: guard.user.role as "RECEPTIONIST" | "DOCTOR",
+      actorRole: "RECEPTIONIST",
       input: parsed.data,
     });
     return NextResponse.json({ booking }, { status: 200 });

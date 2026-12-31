@@ -71,12 +71,6 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       icon: "users",
       description: "Full clinical history, reports, and past visits",
     },
-    {
-      label: "Emergency Bed",
-      href: "/doctor/emergency-beds",
-      icon: "bed-double",
-      description: "Immediate emergency and ICU bed booking & transfers",
-    },
   ],
   RECEPTIONIST: [
     {

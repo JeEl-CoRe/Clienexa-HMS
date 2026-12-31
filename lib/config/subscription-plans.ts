@@ -95,7 +95,7 @@ export const ICU_ADDON_CONFIG: SubscriptionAddonConfig = {
   code: "ICU",
   name: "ICU Module",
   description:
-    "Unlocks ICU beds across Receptionist Bed Booking, Doctor Emergency Booking, Bed Pricing, and Billing GST charges.",
+    "Unlocks ICU beds across Receptionist Bed Booking, Bed Pricing, and Billing GST charges.",
   monthlyPrice: SUBSCRIPTION_PLANS.MONTHLY.icuAddonPrice,
   yearlyPrice: SUBSCRIPTION_PLANS.YEARLY.icuAddonPrice,
 };
