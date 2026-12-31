@@ -109,6 +109,12 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       icon: "file-text",
       description: "Pending & paid patient bills, GST, payments & settings",
     },
+    {
+      label: "My Subscription",
+      href: "/receptionist/subscription",
+      icon: "shield-check",
+      description: "Current plan, expiry date, and ICU Module add-on",
+    },
   ],
   PHARMACY: [
     {

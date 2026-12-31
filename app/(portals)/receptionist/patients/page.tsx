@@ -1,8 +1,10 @@
 import * as React from "react";
+import { redirect } from "next/navigation";
 import { PatientsDirectory } from "@/components/receptionist/patients-directory";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
 import { listHospitalPatients } from "@/lib/services/receptionist-patients";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 async function ReceptionistPatientsContent(): Promise<React.JSX.Element> {
   const user = await requireRole("RECEPTIONIST");
@@ -14,6 +16,11 @@ async function ReceptionistPatientsContent(): Promise<React.JSX.Element> {
         </CardContent>
       </Card>
     );
+  }
+
+  const sub = await getHospitalSubscriptionState(user.hospitalId);
+  if (!sub.hasActivePlan) {
+    redirect("/receptionist/choose-plan");
   }
 
   const patients = await listHospitalPatients(user.hospitalId);

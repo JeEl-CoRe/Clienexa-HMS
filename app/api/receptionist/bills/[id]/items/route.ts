@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
 import { addBillLineItem } from "@/lib/services/billing";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { addBillItemSchema } from "@/lib/validators/billing";
 
 export async function POST(
@@ -41,6 +42,19 @@ export async function POST(
   }
 
   const { id } = await context.params;
+  if (/\b(ICU|ICCU|CCU|NICU)\b/i.test(parsed.data.particulars)) {
+    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
+    if (!hasIcu) {
+      return NextResponse.json(
+        {
+          error:
+            "ICU Module is locked on your current plan. Purchase the ICU Module from My Subscription to add ICU charges.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   try {
     const bill = await addBillLineItem({
       billId: id,

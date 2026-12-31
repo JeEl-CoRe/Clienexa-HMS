@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
 import { createEmergencyBedBooking } from "@/lib/services/bed-bookings";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { createEmergencyBedBookingSchema } from "@/lib/validators/bed-booking";
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -38,6 +39,19 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
       { status: 400 }
     );
+  }
+
+  if (parsed.data.wardType === "ICU") {
+    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
+    if (!hasIcu) {
+      return NextResponse.json(
+        {
+          error:
+            "ICU Module is locked on your hospital's current plan. Ask the Receptionist owner to add the ICU Module from My Subscription.",
+        },
+        { status: 403 }
+      );
+    }
   }
 
   try {

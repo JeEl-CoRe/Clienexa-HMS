@@ -6,6 +6,7 @@ import {
   type BedCategoryType,
 } from "@/lib/beds";
 import { prisma } from "@/lib/db";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import {
   calculateDistanceKm,
   DEFAULT_SEARCH_RADIUS_KM,
@@ -242,22 +243,25 @@ export async function getApprovedHospitalDetail(
   if (!hospital) return null;
 
   const { start: todayStart, end: todayEnd } = getUtcDayBounds(new Date());
-  const activeTodayCounts = await prisma.appointment.groupBy({
-    by: ["doctorId"],
-    where: {
-      hospitalId: hospital.id,
-      type: AppointmentType.DOCTOR,
-      doctorId: { not: null },
-      status: {
-        in: [AppointmentStatus.PENDING, AppointmentStatus.ACCEPTED],
+  const [hasIcu, activeTodayCounts] = await Promise.all([
+    hospitalHasIcuAccess(hospital.id),
+    prisma.appointment.groupBy({
+      by: ["doctorId"],
+      where: {
+        hospitalId: hospital.id,
+        type: AppointmentType.DOCTOR,
+        doctorId: { not: null },
+        status: {
+          in: [AppointmentStatus.PENDING, AppointmentStatus.ACCEPTED],
+        },
+        scheduledAt: {
+          gte: todayStart,
+          lte: todayEnd,
+        },
       },
-      scheduledAt: {
-        gte: todayStart,
-        lte: todayEnd,
-      },
-    },
-    _count: { _all: true },
-  });
+      _count: { _all: true },
+    }),
+  ]);
 
   const queueCountByDoctor = new Map<string, number>(
     activeTodayCounts
@@ -297,9 +301,10 @@ export async function getApprovedHospitalDetail(
           todayEstimatedWaitMinutes: todayQueueCount * AVG_CONSULTATION_MINUTES,
         };
       }),
-    beds: BED_CATEGORIES.map((meta) =>
-      hospital.beds.find((b) => b.type === meta.type && b.totalCount > 0)
-    )
+    beds: BED_CATEGORIES.filter((meta) => hasIcu || meta.type !== "ICU")
+      .map((meta) =>
+        hospital.beds.find((b) => b.type === meta.type && b.totalCount > 0)
+      )
       .filter((b): b is (typeof hospital.beds)[number] => b !== undefined)
       .map((b) => {
         const meta = BED_CATEGORY_MAP[b.type as BedCategoryType];
