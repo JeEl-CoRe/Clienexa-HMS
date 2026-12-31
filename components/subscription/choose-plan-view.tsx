@@ -30,13 +30,26 @@ export function ChoosePlanView({
   currentSubscription,
 }: ChoosePlanViewProps): React.JSX.Element {
   const router = useRouter();
-  const [includeIcu, setIncludeIcu] = React.useState(false);
+  const [includeIcuByPlan, setIncludeIcuByPlan] = React.useState<
+    Record<SubscriptionPlanCode, boolean>
+  >({
+    MONTHLY: false,
+    YEARLY: false,
+  });
   const [busyPlan, setBusyPlan] = React.useState<SubscriptionPlanCode | null>(
     null
   );
 
+  function toggleIcuForPlan(planCode: SubscriptionPlanCode): void {
+    setIncludeIcuByPlan((prev) => ({
+      ...prev,
+      [planCode]: !prev[planCode],
+    }));
+  }
+
   async function handlePay(planCode: SubscriptionPlanCode): Promise<void> {
     const plan = SUBSCRIPTION_PLANS[planCode];
+    const includeIcu = includeIcuByPlan[planCode];
     const icuPrice = includeIcu ? plan.icuAddonPrice : 0;
     const total = calculatePlanTotal(planCode, includeIcu);
 
@@ -153,6 +166,7 @@ export function ChoosePlanView({
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {(["MONTHLY", "YEARLY"] as const).map((code) => {
           const plan = SUBSCRIPTION_PLANS[code];
+          const includeIcu = includeIcuByPlan[code];
           const total = calculatePlanTotal(code, includeIcu);
           const isBusy = busyPlan === code;
 
@@ -160,9 +174,7 @@ export function ChoosePlanView({
             <article
               key={code}
               className={`glass-card flex flex-col justify-between gap-6 p-7 ${
-                code === "YEARLY"
-                  ? "ring-2 ring-[#00685F]/40"
-                  : ""
+                code === "YEARLY" ? "ring-2 ring-[#00685F]/40" : ""
               }`}
             >
               <div className="space-y-5">
@@ -196,7 +208,7 @@ export function ChoosePlanView({
                   </p>
                 </div>
 
-                {/* Locked Core Modules (Already Ticked & Cannot Untick) */}
+                {/* Included Core Modules + Optional ICU Toggle Inside Card */}
                 <div className="space-y-2">
                   <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#0F172A]">
                     <Lock className="size-3.5 text-[#00685F]" />
@@ -208,14 +220,12 @@ export function ChoosePlanView({
                         key={mod.code}
                         className="flex items-start gap-2.5 rounded-xl border border-white/80 bg-white/45 px-3 py-2 text-xs"
                       >
-                        <input
-                          type="checkbox"
-                          checked
-                          disabled
-                          readOnly
-                          aria-label={`${mod.label} included`}
-                          className="mt-0.5 size-4 accent-[#00685F]"
-                        />
+                        <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
+                          <Check
+                            className="size-4 text-[#00685F]"
+                            strokeWidth={2.5}
+                          />
+                        </span>
                         <div className="flex-1">
                           <span className="font-bold text-[#0F172A]">
                             {mod.label}
@@ -224,9 +234,57 @@ export function ChoosePlanView({
                             — {mod.description}
                           </span>
                         </div>
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-[#00685F]" />
                       </li>
                     ))}
+
+                    {/* Optional Selectable ICU Module inside each Plan Card */}
+                    <li>
+                      <label
+                        className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                          includeIcu
+                            ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
+                            : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={includeIcu}
+                          onChange={() => toggleIcuForPlan(code)}
+                          className="sr-only"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
+                        >
+                          {includeIcu ? (
+                            <Check
+                              className="size-4 text-[#00685F]"
+                              strokeWidth={2.75}
+                            />
+                          ) : (
+                            <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
+                          )}
+                        </span>
+                        <div className="flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
+                              <HeartPulse className="size-3.5 text-[#E11D48]" />
+                              {ICU_ADDON_CONFIG.name}
+                              <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
+                                Optional
+                              </span>
+                            </span>
+                            <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
+                              +{formatSubscriptionPrice(plan.icuAddonPrice)}/
+                              {code === "YEARLY" ? "yr" : "mo"}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#475569]">
+                            {ICU_ADDON_CONFIG.description}
+                          </p>
+                        </div>
+                      </label>
+                    </li>
                   </ul>
                 </div>
               </div>
@@ -246,43 +304,6 @@ export function ChoosePlanView({
           );
         })}
       </div>
-
-      {/* Selectable Extra Add-On: ICU Module */}
-      <section className="glass-card border-2 border-dashed border-[#00685F]/35 p-6">
-        <label className="flex cursor-pointer flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-3.5">
-            <input
-              type="checkbox"
-              checked={includeIcu}
-              onChange={(e) => setIncludeIcu(e.target.checked)}
-              className="mt-1 size-5 shrink-0 cursor-pointer accent-[#00685F]"
-            />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <HeartPulse className="size-5 text-[#E11D48]" />
-                <span className="font-heading text-xl font-bold text-[#0F172A]">
-                  {ICU_ADDON_CONFIG.name}
-                </span>
-                <span className="rounded-full border border-[#00685F]/30 bg-[#E6F4F1] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#003732]">
-                  OPTIONAL EXTRA
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-[#475569]">
-                {ICU_ADDON_CONFIG.description}
-              </p>
-            </div>
-          </div>
-
-          <div className="shrink-0 rounded-2xl border border-white/85 bg-white/70 px-4 py-2.5 text-right font-mono">
-            <p className="text-xs font-extrabold text-[#003732]">
-              +{formatSubscriptionPrice(ICU_ADDON_CONFIG.monthlyPrice)} / month
-            </p>
-            <p className="text-xs font-extrabold text-[#00685F]">
-              +{formatSubscriptionPrice(ICU_ADDON_CONFIG.yearlyPrice)} / year
-            </p>
-          </div>
-        </label>
-      </section>
     </div>
   );
 }
