@@ -37,6 +37,7 @@ export interface PortalShellUser {
   email: string;
   role: AppRole;
   hospitalName: string | null;
+  hasActiveSubscription?: boolean;
   hasEmergencyIcuAccess?: boolean;
 }
 
@@ -71,10 +72,18 @@ export function PortalShell({
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
-  const navItems = PORTAL_NAV_BY_ROLE[user.role].filter(
-    (item) => !item.requiresEmergencyIcu || Boolean(user.hasEmergencyIcuAccess)
-  );
-  const rootHref = `/${user.role.toLowerCase()}`;
+  const isUnpaidReceptionist =
+    user.role === "RECEPTIONIST" && user.hasActiveSubscription === false;
+
+  const navItems = PORTAL_NAV_BY_ROLE[user.role].filter((item) => {
+    if (isUnpaidReceptionist) {
+      return item.href === "/receptionist/subscription";
+    }
+    return !item.requiresEmergencyIcu || Boolean(user.hasEmergencyIcuAccess);
+  });
+  const rootHref = isUnpaidReceptionist
+    ? "/receptionist/choose-plan"
+    : `/${user.role.toLowerCase()}`;
 
   function isRouteActive(href: string): boolean {
     if (

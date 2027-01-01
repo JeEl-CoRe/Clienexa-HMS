@@ -1,13 +1,13 @@
 import * as React from "react";
-import { redirect } from "next/navigation";
 import { EmergencyIcuWorkspace } from "@/components/bed-booking/emergency-icu-workspace";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
 import { getHospitalBedBookingDashboard } from "@/lib/services/bed-bookings";
-import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 async function EmergencyIcuContent(): Promise<React.JSX.Element> {
-  const user = await requireRole("RECEPTIONIST");
+  // Dual Gate enforced centrally via requireRole:
+  // active plan + Emergency & ICU subscription add-on + ICU beds configured on hospital
+  const user = await requireRole("RECEPTIONIST", { requiredModule: "ICU" });
 
   if (!user.hospitalId) {
     return (
@@ -17,15 +17,6 @@ async function EmergencyIcuContent(): Promise<React.JSX.Element> {
         </CardContent>
       </Card>
     );
-  }
-
-  const sub = await getHospitalSubscriptionState(user.hospitalId);
-  if (!sub.hasActivePlan) {
-    redirect("/receptionist/choose-plan");
-  }
-  // Dual Gate: requires BOTH Emergency & ICU subscription add-on AND ICU beds configured on the hospital
-  if (!sub.hasIcu) {
-    redirect("/receptionist/bed-booking");
   }
 
   const initialData = await getHospitalBedBookingDashboard(user.hospitalId);

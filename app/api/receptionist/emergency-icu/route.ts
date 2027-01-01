@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
 import { createDirectIcuBooking } from "@/lib/services/bed-bookings";
-import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import { createDirectIcuBookingSchema } from "@/lib/validators/bed-booking";
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -13,25 +12,16 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const guard = await requireApiRole(["RECEPTIONIST"]);
+  // Enforces active subscription (402) + Dual Gate ICU entitlement (403)
+  const guard = await requireApiRole(["RECEPTIONIST"], {
+    requiredModule: "ICU",
+  });
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {
     return NextResponse.json(
       { error: "Receptionist account is not linked to a connected hospital." },
       { status: 400 }
-    );
-  }
-
-  // Dual Gate: requires BOTH Emergency & ICU subscription add-on AND ICU beds configured on the hospital
-  const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
-  if (!hasIcu) {
-    return NextResponse.json(
-      {
-        error:
-          "Emergency & ICU is unavailable for your hospital. Both ICU beds and the Emergency & ICU subscription module are required.",
-      },
-      { status: 403 }
     );
   }
 

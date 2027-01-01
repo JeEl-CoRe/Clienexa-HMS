@@ -84,13 +84,25 @@ export function formatInrAscii(value: number): string {
   })}`;
 }
 
+export const ICU_BILLING_TERM_REGEX =
+  /\b(ICU|ICCU|CCU|NICU|PICU|INTENSIVE\s+CARE)\b/i;
+
+export function containsIcuBillingTerm(
+  value: string | null | undefined
+): boolean {
+  if (!value) return false;
+  return ICU_BILLING_TERM_REGEX.test(value);
+}
+
 export function isIcuLikeWard(wardTypeOrLabel: string): boolean {
   const upper = wardTypeOrLabel.toUpperCase();
   return (
     upper.includes("ICU") ||
     upper.includes("CCU") ||
     upper.includes("ICCU") ||
-    upper.includes("NICU")
+    upper.includes("NICU") ||
+    upper.includes("PICU") ||
+    upper.includes("INTENSIVE CARE")
   );
 }
 

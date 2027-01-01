@@ -7,6 +7,7 @@ import {
   type BedCategoryType,
 } from "@/lib/beds";
 import { prisma } from "@/lib/db";
+import { invalidateHospitalEntitlements } from "@/lib/services/subscriptions";
 import type {
   UpdateBedPriceInput,
   UpsertBedCategoryInput,
@@ -154,7 +155,7 @@ export async function upsertHospitalBedCategory(params: {
   const wardName = params.input.ward?.trim() || meta.defaultWard;
   const derivedStatus = deriveBedCategoryStatus(params.input) as BedStatus;
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.bed.findUnique({
       where: {
         hospitalId_type: {
@@ -234,6 +235,9 @@ export async function upsertHospitalBedCategory(params: {
       updatedAt: saved.updatedAt.toISOString(),
     };
   });
+
+  invalidateHospitalEntitlements(params.hospitalId);
+  return result;
 }
 
 export async function updateHospitalBedById(params: {
@@ -242,7 +246,7 @@ export async function updateHospitalBedById(params: {
   receptionistUserId: string;
   input: UpdateBedPriceInput;
 }): Promise<ReceptionistBedCategoryItem> {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.bed.findFirst({
       where: {
         id: params.bedId,
@@ -326,4 +330,7 @@ export async function updateHospitalBedById(params: {
       updatedAt: updated.updatedAt.toISOString(),
     };
   });
+
+  invalidateHospitalEntitlements(params.hospitalId);
+  return result;
 }

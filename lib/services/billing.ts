@@ -4,12 +4,14 @@ import {
   computeBillTotals,
   computeLineAmounts,
   computeStayDays,
+  containsIcuBillingTerm,
   DEFAULT_GST_RATES,
   resolveDefaultGstRate,
   round2,
   type BillChargeCategoryType,
   type GstRatesConfig,
 } from "@/lib/billing/calculations";
+import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
 import {
   extractGstConfig,
   extractHospitalSnapshot,
@@ -1774,6 +1776,16 @@ export async function addBillLineItem(params: {
     throw new Error("PHARMACY_AUTO_ONLY");
   }
 
+  if (
+    containsIcuBillingTerm(params.input.particulars) ||
+    containsIcuBillingTerm(params.input.code)
+  ) {
+    const hasIcu = await hospitalHasIcuAccess(params.hospitalId);
+    if (!hasIcu) {
+      throw new Error("ICU_MODULE_LOCKED");
+    }
+  }
+
   const settings = await getHospitalBillSettings(params.hospitalId);
   await prisma.$transaction(async (tx) => {
     const bill = await tx.bill.findFirst({
@@ -1860,6 +1872,16 @@ export async function updateBillLineItem(params: {
   hospitalId: string;
   input: UpdateBillItemInput;
 }): Promise<BillDetailView> {
+  const hasIcu = await hospitalHasIcuAccess(params.hospitalId);
+
+  if (
+    !hasIcu &&
+    (containsIcuBillingTerm(params.input.particulars) ||
+      containsIcuBillingTerm(params.input.code))
+  ) {
+    throw new Error("ICU_MODULE_LOCKED");
+  }
+
   await prisma.$transaction(async (tx) => {
     const bill = await tx.bill.findFirst({
       where: { id: params.billId, hospitalId: params.hospitalId },
@@ -1879,6 +1901,13 @@ export async function updateBillLineItem(params: {
       params.input.category === "PHARMACY"
     ) {
       throw new Error("PHARMACY_AUTO_ONLY");
+    }
+    if (
+      !hasIcu &&
+      (containsIcuBillingTerm(existing.particulars) ||
+        containsIcuBillingTerm(existing.code))
+    ) {
+      throw new Error("ICU_MODULE_LOCKED");
     }
 
     const nextRate = params.input.rate ?? num(existing.rate);

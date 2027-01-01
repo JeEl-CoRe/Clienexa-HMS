@@ -5,7 +5,9 @@ import { requireRole } from "@/lib/auth/guards";
 import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 async function MySubscriptionContent(): Promise<React.JSX.Element> {
-  const user = await requireRole("RECEPTIONIST");
+  const user = await requireRole("RECEPTIONIST", {
+    allowWithoutActiveSubscription: true,
+  });
   if (!user.hospitalId) {
     return (
       <Card className="rounded-2xl border border-surface-border bg-surface py-6 ring-0">

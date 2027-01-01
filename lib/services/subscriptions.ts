@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { cache } from "react";
+import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import { BED_CATEGORIES, formatPhysicalBedNumber } from "@/lib/beds";
 import {
   addPlanDuration,
@@ -18,6 +20,8 @@ import {
   SubscriptionStatus,
 } from "@/lib/generated/prisma/client";
 
+export type HospitalModuleCode = SubscriptionAddonCode;
+
 export interface HospitalSubscriptionState {
   hospitalId: string;
   hospitalName: string;
@@ -32,10 +36,48 @@ export interface HospitalSubscriptionState {
   hasIcuAddon: boolean;
   hospitalHasIcuBeds: boolean;
   hasIcu: boolean;
+  enabledModules: HospitalModuleCode[];
   icuPurchasedAt: string | null;
   startsAt: string | null;
   expiresAt: string | null;
   paymentRef: string | null;
+}
+
+interface RawHospitalEntitlementSnapshot {
+  hospitalId: string;
+  hospitalName: string;
+  hospitalHasIcuBeds: boolean;
+  latestSub: {
+    id: string;
+    planCode: SubscriptionPlanCode;
+    status: SubscriptionStatus;
+    basePrice: number;
+    totalPrice: number;
+    startsAt: string;
+    expiresAt: string;
+    paymentRef: string | null;
+    addons: Array<{
+      addonCode: SubscriptionAddonCode;
+      price: number;
+      purchasedAt: string;
+    }>;
+  } | null;
+}
+
+export function getHospitalEntitlementsTag(hospitalId: string): string {
+  return `hospital-entitlements:${hospitalId}`;
+}
+
+/**
+ * Immediately purges the cached entitlement snapshot for a hospital after
+ * plan activation, add-on purchase, or bed inventory changes.
+ */
+export function invalidateHospitalEntitlements(hospitalId: string): void {
+  try {
+    revalidateTag(getHospitalEntitlementsTag(hospitalId), { expire: 0 });
+  } catch {
+    // Safe no-op when invoked outside a Next.js request lifecycle (e.g. seed scripts)
+  }
 }
 
 const DEFAULT_STARTER_BEDS: ReadonlyArray<{
@@ -88,44 +130,99 @@ export async function seedStarterBedsForHospital(
       await tx.hospitalBed.createMany({ data: physRows, skipDuplicates: true });
     }
   });
+
+  invalidateHospitalEntitlements(hospitalId);
 }
 
-export async function getHospitalSubscriptionState(
+async function fetchRawHospitalEntitlementsUncached(
   hospitalId: string
-): Promise<HospitalSubscriptionState> {
-  const [hospital, latestSub, icuCategoryCount, icuPhysicalCount] =
-    await Promise.all([
-      prisma.hospital.findUnique({
-        where: { id: hospitalId },
-        select: { id: true, name: true },
-      }),
-      prisma.subscription.findFirst({
-        where: { hospitalId },
-        orderBy: [{ createdAt: "desc" }],
-        include: {
-          addons: {
-            where: { addonCode: SubscriptionAddonCode.ICU, isActive: true },
-            take: 1,
-          },
-        },
-      }),
-      prisma.bed.count({
+): Promise<RawHospitalEntitlementSnapshot> {
+  const hospital = await prisma.hospital.findUnique({
+    where: { id: hospitalId },
+    select: {
+      id: true,
+      name: true,
+      beds: {
         where: {
-          hospitalId,
           type: BedType.ICU,
           totalCount: { gt: 0 },
         },
-      }),
-      prisma.hospitalBed.count({
+        select: { id: true },
+        take: 1,
+      },
+      physicalBeds: {
         where: {
-          hospitalId,
           wardType: BedType.ICU,
         },
-      }),
-    ]);
+        select: { id: true },
+        take: 1,
+      },
+      subscriptions: {
+        orderBy: [{ createdAt: "desc" }],
+        take: 1,
+        select: {
+          id: true,
+          planCode: true,
+          status: true,
+          basePrice: true,
+          totalPrice: true,
+          startsAt: true,
+          expiresAt: true,
+          paymentRef: true,
+          addons: {
+            where: { isActive: true },
+            select: {
+              addonCode: true,
+              price: true,
+              purchasedAt: true,
+            },
+          },
+        },
+      },
+    },
+  });
 
-  const hospitalName = hospital?.name ?? "Your Hospital";
-  const hospitalHasIcuBeds = icuCategoryCount > 0 || icuPhysicalCount > 0;
+  const latest = hospital?.subscriptions[0] ?? null;
+
+  return {
+    hospitalId,
+    hospitalName: hospital?.name ?? "Your Hospital",
+    hospitalHasIcuBeds: Boolean(
+      (hospital?.beds.length ?? 0) > 0 || (hospital?.physicalBeds.length ?? 0) > 0
+    ),
+    latestSub: latest
+      ? {
+          id: latest.id,
+          planCode: latest.planCode as SubscriptionPlanCode,
+          status: latest.status,
+          basePrice: latest.basePrice,
+          totalPrice: latest.totalPrice,
+          startsAt: latest.startsAt.toISOString(),
+          expiresAt: latest.expiresAt.toISOString(),
+          paymentRef: latest.paymentRef,
+          addons: latest.addons.map((addon) => ({
+            addonCode: addon.addonCode,
+            price: addon.price,
+            purchasedAt: addon.purchasedAt.toISOString(),
+          })),
+        }
+      : null,
+  };
+}
+
+async function loadCachedHospitalEntitlements(
+  hospitalId: string
+): Promise<RawHospitalEntitlementSnapshot> {
+  "use cache";
+  cacheTag(getHospitalEntitlementsTag(hospitalId));
+  cacheLife("minutes");
+  return fetchRawHospitalEntitlementsUncached(hospitalId);
+}
+
+function evaluateEntitlements(
+  raw: RawHospitalEntitlementSnapshot
+): HospitalSubscriptionState {
+  const { hospitalId, hospitalName, hospitalHasIcuBeds, latestSub } = raw;
 
   if (!latestSub) {
     return {
@@ -142,6 +239,7 @@ export async function getHospitalSubscriptionState(
       hasIcuAddon: false,
       hospitalHasIcuBeds,
       hasIcu: false,
+      enabledModules: [],
       icuPurchasedAt: null,
       startsAt: null,
       expiresAt: null,
@@ -149,18 +247,10 @@ export async function getHospitalSubscriptionState(
     };
   }
 
-  const now = new Date();
-  const expiredByTime = latestSub.expiresAt <= now;
-
-  // Keep status accurate on read without deleting any data
-  if (latestSub.status === SubscriptionStatus.ACTIVE && expiredByTime) {
-    await prisma.subscription
-      .update({
-        where: { id: latestSub.id },
-        data: { status: SubscriptionStatus.EXPIRED },
-      })
-      .catch(() => {});
-  }
+  // Always compute expiry live outside "use cache" so an expired subscription
+  // locks out at the exact second of expiry even when served from cache.
+  const expiresAtMs = new Date(latestSub.expiresAt).getTime();
+  const expiredByTime = !Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now();
 
   const effectiveStatus: "ACTIVE" | "EXPIRED" | "CANCELLED" =
     latestSub.status === SubscriptionStatus.CANCELLED
@@ -170,10 +260,26 @@ export async function getHospitalSubscriptionState(
         : "ACTIVE";
 
   const hasActivePlan = effectiveStatus === "ACTIVE";
-  const icuAddon = latestSub.addons[0] ?? null;
+  const icuAddon =
+    latestSub.addons.find(
+      (addon) => addon.addonCode === SubscriptionAddonCode.ICU
+    ) ?? null;
   const hasIcuAddon = hasActivePlan && Boolean(icuAddon);
   // Dual Gate: BOTH active Emergency & ICU subscription add-on AND ICU beds configured on hospital
   const hasIcu = hasIcuAddon && hospitalHasIcuBeds;
+
+  const enabledModules: HospitalModuleCode[] = [];
+  if (hasActivePlan) {
+    for (const addon of latestSub.addons) {
+      if (addon.addonCode === SubscriptionAddonCode.ICU) {
+        if (hospitalHasIcuBeds) {
+          enabledModules.push(addon.addonCode);
+        }
+      } else {
+        enabledModules.push(addon.addonCode);
+      }
+    }
+  }
 
   return {
     hospitalId,
@@ -181,7 +287,7 @@ export async function getHospitalSubscriptionState(
     hasActivePlan,
     isExpired: effectiveStatus === "EXPIRED",
     subscriptionId: latestSub.id,
-    planCode: latestSub.planCode as SubscriptionPlanCode,
+    planCode: latestSub.planCode,
     status: effectiveStatus,
     basePrice: latestSub.basePrice,
     icuAddonPrice: icuAddon?.price ?? 0,
@@ -189,19 +295,40 @@ export async function getHospitalSubscriptionState(
     hasIcuAddon,
     hospitalHasIcuBeds,
     hasIcu,
-    icuPurchasedAt: icuAddon ? icuAddon.purchasedAt.toISOString() : null,
-    startsAt: latestSub.startsAt.toISOString(),
-    expiresAt: latestSub.expiresAt.toISOString(),
+    enabledModules,
+    icuPurchasedAt: icuAddon ? icuAddon.purchasedAt : null,
+    startsAt: latestSub.startsAt,
+    expiresAt: latestSub.expiresAt,
     paymentRef: latestSub.paymentRef,
   };
+}
+
+/**
+ * Cached & per-request deduplicated hospital entitlement reader.
+ * - Cross-request: Next.js `"use cache"` tagged by `hospital-entitlements:<id>`.
+ * - Intra-request: `React.cache()` ensures Layout + Page + API share one read.
+ * - Expiry check: Always evaluated live against `Date.now()` outside cache.
+ */
+export const getHospitalSubscriptionState = cache(
+  async (hospitalId: string): Promise<HospitalSubscriptionState> => {
+    const raw = await loadCachedHospitalEntitlements(hospitalId);
+    return evaluateEntitlements(raw);
+  }
+);
+
+export async function hospitalHasModule(
+  hospitalId: string | null | undefined,
+  moduleCode: HospitalModuleCode
+): Promise<boolean> {
+  if (!hospitalId) return false;
+  const state = await getHospitalSubscriptionState(hospitalId);
+  return state.enabledModules.includes(moduleCode);
 }
 
 export async function hospitalHasIcuAccess(
   hospitalId: string | null | undefined
 ): Promise<boolean> {
-  if (!hospitalId) return false;
-  const state = await getHospitalSubscriptionState(hospitalId);
-  return state.hasIcu;
+  return hospitalHasModule(hospitalId, SubscriptionAddonCode.ICU);
 }
 
 export async function activateSubscriptionPlan(params: {
@@ -298,15 +425,22 @@ export async function activateSubscriptionPlan(params: {
 
   // Ensure starter beds exist for brand-new owner hospitals
   await seedStarterBedsForHospital(params.hospitalId);
+  invalidateHospitalEntitlements(params.hospitalId);
 
-  return getHospitalSubscriptionState(params.hospitalId);
+  // Bypass React.cache() for post-mutation read within this same request
+  return evaluateEntitlements(
+    await fetchRawHospitalEntitlementsUncached(params.hospitalId)
+  );
 }
 
 export async function purchaseIcuAddon(params: {
   hospitalId: string;
   userId: string;
 }): Promise<HospitalSubscriptionState> {
-  const current = await getHospitalSubscriptionState(params.hospitalId);
+  // Always read uncached DB state before mutating to prevent races
+  const current = evaluateEntitlements(
+    await fetchRawHospitalEntitlementsUncached(params.hospitalId)
+  );
   if (!current.hasActivePlan || !current.subscriptionId || !current.planCode) {
     throw new Error("NO_ACTIVE_PLAN");
   }
@@ -365,5 +499,9 @@ export async function purchaseIcuAddon(params: {
     });
   });
 
-  return getHospitalSubscriptionState(params.hospitalId);
+  invalidateHospitalEntitlements(params.hospitalId);
+
+  return evaluateEntitlements(
+    await fetchRawHospitalEntitlementsUncached(params.hospitalId)
+  );
 }

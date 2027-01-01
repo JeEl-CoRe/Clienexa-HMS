@@ -1,7 +1,7 @@
 import * as React from "react";
 import { type AppRole } from "@/lib/auth/constants";
 import { requireRole } from "@/lib/auth/guards";
-import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { PortalShell } from "./portal-shell";
 
 interface AuthenticatedPortalLayoutProps {
@@ -13,11 +13,24 @@ async function VerifiedPortalWrapper({
   requiredRole,
   children,
 }: AuthenticatedPortalLayoutProps): Promise<React.JSX.Element> {
-  const user = await requireRole(requiredRole);
+  // Receptionist layout allows rendering /choose-plan and /subscription while
+  // unpaid; all operational Receptionist pages enforce active plans individually.
+  // Doctor & Pharmacy layouts enforce active plans upfront for every sub-route.
+  const user = await requireRole(requiredRole, {
+    allowWithoutActiveSubscription: requiredRole === "RECEPTIONIST",
+  });
+
+  const sub =
+    (user.role === "RECEPTIONIST" ||
+      user.role === "DOCTOR" ||
+      user.role === "PHARMACY") &&
+    user.hospitalId
+      ? await getHospitalSubscriptionState(user.hospitalId)
+      : null;
+
+  const hasActiveSubscription = sub ? sub.hasActivePlan : true;
   const hasEmergencyIcuAccess =
-    (user.role === "RECEPTIONIST" || user.role === "DOCTOR") && user.hospitalId
-      ? await hospitalHasIcuAccess(user.hospitalId)
-      : false;
+    (user.role === "RECEPTIONIST" || user.role === "DOCTOR") && Boolean(sub?.hasIcu);
 
   return (
     <PortalShell
@@ -27,6 +40,7 @@ async function VerifiedPortalWrapper({
         email: user.email,
         role: user.role,
         hospitalName: user.hospitalName,
+        hasActiveSubscription,
         hasEmergencyIcuAccess,
       }}
     >
