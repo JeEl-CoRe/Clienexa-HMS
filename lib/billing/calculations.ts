@@ -296,6 +296,35 @@ function toHospitalCalendarDayNumber(date: Date): number {
 }
 
 /**
+ * Calendar-day difference in hospital local time (IST), minimum 0.
+ * Used for TRANSFERRED bed segments so a multi-day transfer does not double-bill the transfer day.
+ */
+export function computeCalendarDayDiff(
+  startDate: Date,
+  endDate: Date = new Date()
+): number {
+  const startDay = toHospitalCalendarDayNumber(startDate);
+  const endDay = toHospitalCalendarDayNumber(endDate);
+  return Math.max(0, endDay - startDay);
+}
+
+/**
+ * Formats an exact hospital timestamp (IST) including seconds for ICU / transfer audit lines.
+ */
+export function formatHospitalDateTimeWithSeconds(date: Date): string {
+  return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
+/**
  * Calendar-day hospital stay counter (IST):
  * - Admission day immediately counts as Day 1 (1 day charged as soon as bed is allotted).
  * - Crossing midnight into the 2nd calendar day immediately counts as Day 2 (2 days charged).

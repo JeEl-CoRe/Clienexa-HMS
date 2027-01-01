@@ -38,6 +38,7 @@ import type {
 interface EmergencyIcuWorkspaceProps {
   hospitalName: string;
   initialData: BedBookingDashboardPayload;
+  hasBedBooking?: boolean;
 }
 
 type IcuWorkspaceTab = "DIRECT_ICU" | "ACTIVE_ICU" | "ICU_AVAILABILITY";
@@ -74,6 +75,7 @@ function statusBadgeClass(status: BedBookingView["status"]): string {
 export function EmergencyIcuWorkspace({
   hospitalName,
   initialData,
+  hasBedBooking = true,
 }: EmergencyIcuWorkspaceProps): React.JSX.Element {
   void hospitalName;
   const router = useRouter();
@@ -132,11 +134,13 @@ export function EmergencyIcuWorkspace({
       hasIcu?: boolean;
     };
     if (next.hasIcu === false) {
-      router.push("/receptionist/bed-booking");
+      router.push(
+        hasBedBooking ? "/receptionist/bed-booking" : "/receptionist"
+      );
       return;
     }
     setData(next);
-  }, [router]);
+  }, [hasBedBooking, router]);
 
   const { isSyncing, lastSyncedAt, syncNow } = useLiveSync({
     onSync: syncDashboard,

@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db";
 import { compareAcceptedQueueOrder } from "@/lib/queue-order";
+import { ensurePendingBillForOpdAppointmentTx } from "@/lib/services/billing";
 import { computeAgeFromDob } from "@/lib/services/patient-identity";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import {
   hasAnyVitals,
   toNumericWeight,
@@ -255,6 +257,9 @@ export async function completeDoctorAppointment(params: {
   notes: string | null;
   remainingInQueue: number;
 }> {
+  const sub = await getHospitalSubscriptionState(params.hospitalId);
+  const shouldCreateOpdBill = !sub.hasBedBooking;
+
   return prisma.$transaction(async (tx) => {
     // Strictly scoped to this doctor's profile & hospital (prevents cross-doctor/hospital IDOR)
     const existing = await tx.appointment.findFirst({
@@ -318,6 +323,14 @@ export async function completeDoctorAppointment(params: {
         notes: true,
       },
     });
+
+    if (shouldCreateOpdBill) {
+      await ensurePendingBillForOpdAppointmentTx(tx, {
+        hospitalId: params.hospitalId,
+        appointmentId: updated.id,
+        actorUserId: params.doctorUserId,
+      });
+    }
 
     const remainingInQueue = await tx.appointment.count({
       where: {

@@ -46,13 +46,16 @@ export const updateBillSettingsSchema = z.object({
   cosmeticGstRate: z.coerce.number().min(0).max(100),
 });
 
-export const createBillSchema = z.object({
-  bedBookingId: z
-    .string()
-    .trim()
-    .min(1, "Select a discharged patient from Pending Bills."),
-  notes: z.string().trim().max(600).optional().or(z.literal("")),
-});
+export const createBillSchema = z
+  .object({
+    bedBookingId: z.string().trim().min(1).optional(),
+    appointmentId: z.string().trim().min(1).optional(),
+    notes: z.string().trim().max(600).optional().or(z.literal("")),
+  })
+  .refine((d) => Boolean(d.bedBookingId) !== Boolean(d.appointmentId), {
+    message:
+      "Select a discharged patient or completed OPD consultation from Pending Bills.",
+  });
 
 export const updateBillSchema = z.object({
   discountType: z.enum(DISCOUNT_TYPES).optional(),

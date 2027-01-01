@@ -23,11 +23,14 @@ async function ReceptionistBedsContent(): Promise<React.JSX.Element> {
   if (!sub.hasActivePlan) {
     redirect("/receptionist/choose-plan");
   }
+  if (!sub.hasBedBooking && !sub.hasIcu) {
+    redirect("/receptionist");
+  }
 
   const rawCategories = await listHospitalBedCategories(user.hospitalId);
-  const categories = sub.hasIcu
-    ? rawCategories
-    : rawCategories.filter((c) => c.type !== "ICU");
+  const categories = rawCategories.filter((c) =>
+    c.type === "ICU" ? sub.hasIcu : sub.hasBedBooking
+  );
 
   return (
     <BedPricingManager

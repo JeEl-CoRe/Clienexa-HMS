@@ -142,6 +142,7 @@ enum SubscriptionStatus {
 
 enum SubscriptionAddonCode {
   ICU
+  BED_BOOKING
 }
 
 model User {
@@ -460,6 +461,7 @@ model Bill {
   hospitalId              String
   patientId               String
   bedBookingId            String?
+  appointmentId           String?
   doctorId                String?
   billType                BillType     @default(PROVISIONAL)
   status                  BillStatus   @default(PROVISIONAL)
@@ -498,6 +500,7 @@ model Bill {
   hospital    Hospital       @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
   patient     User           @relation("PatientBills", fields: [patientId], references: [id], onDelete: Cascade)
   bedBooking  BedBooking?    @relation(fields: [bedBookingId], references: [id], onDelete: SetNull)
+  appointment Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   doctor      DoctorProfile? @relation(fields: [doctorId], references: [id], onDelete: SetNull)
   createdBy   User           @relation("BillCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   finalizedBy User?          @relation("BillFinalizedBy", fields: [finalizedById], references: [id], onDelete: SetNull)
@@ -508,6 +511,7 @@ model Bill {
   @@index([hospitalId, status])
   @@index([patientId])
   @@index([bedBookingId])
+  @@index([appointmentId])
   @@map("bills")
 }
 
@@ -683,6 +687,7 @@ model Appointment {
   handledBy        User?             @relation("HandledAppointments", fields: [handledById], references: [id], onDelete: SetNull)
   prescriptions    Prescription[]
   admissionRequest AdmissionRequest?
+  bills            Bill[]
 
   @@index([hospitalId, status])
   @@index([patientId])

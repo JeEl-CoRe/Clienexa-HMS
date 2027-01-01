@@ -14,7 +14,9 @@ export async function POST(
     );
   }
 
-  const guard = await requireApiRole(["DOCTOR"]);
+  const guard = await requireApiRole(["DOCTOR"], {
+    requiredModule: "BED_BOOKING",
+  });
   if (!guard.ok) return guard.response;
 
   if (!guard.user.doctorProfileId || !guard.user.hospitalId) {

@@ -155,23 +155,32 @@ export function PrintableBill({
             {fmtDate(bill.paidAt ?? bill.createdAt, true)}
           </p>
           <p>
-            <span className="font-bold">Admission No.:</span>{" "}
+            <span className="font-bold">
+              {bill.billKind === "OPD" ? "Visit No.:" : "Admission No.:"}
+            </span>{" "}
             <span className="font-mono">{bill.admissionNumber ?? "—"}</span>
           </p>
           <p>
-            <span className="font-bold">Admission Date:</span>{" "}
+            <span className="font-bold">
+              {bill.billKind === "OPD" ? "Visit Date:" : "Admission Date:"}
+            </span>{" "}
             {fmtDate(bill.admissionDate, true)}
           </p>
+          {bill.billKind !== "OPD" && (
+            <p>
+              <span className="font-bold">Discharge Date:</span>{" "}
+              {bill.dischargeDate
+                ? fmtDate(bill.dischargeDate, true)
+                : bill.bedBookingId
+                  ? "Admitted"
+                  : "—"}
+            </p>
+          )}
           <p>
-            <span className="font-bold">Discharge Date:</span>{" "}
-            {bill.dischargeDate
-              ? fmtDate(bill.dischargeDate, true)
-              : bill.bedBookingId
-                ? "Admitted"
-                : "—"}
-          </p>
-          <p>
-            <span className="font-bold">Bed No.:</span> {bill.bedLabel ?? "—"}
+            <span className="font-bold">
+              {bill.billKind === "OPD" ? "Care Type:" : "Bed No.:"}
+            </span>{" "}
+            {bill.bedLabel ?? (bill.billKind === "OPD" ? "OPD Consultation" : "—")}
           </p>
         </div>
       </section>

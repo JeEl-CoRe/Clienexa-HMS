@@ -3,6 +3,7 @@ import { EmergencyIcuWorkspace } from "@/components/bed-booking/emergency-icu-wo
 import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
 import { getHospitalBedBookingDashboard } from "@/lib/services/bed-bookings";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 async function EmergencyIcuContent(): Promise<React.JSX.Element> {
   // Dual Gate enforced centrally via requireRole:
@@ -19,12 +20,25 @@ async function EmergencyIcuContent(): Promise<React.JSX.Element> {
     );
   }
 
-  const initialData = await getHospitalBedBookingDashboard(user.hospitalId);
+  const [rawData, sub] = await Promise.all([
+    getHospitalBedBookingDashboard(user.hospitalId),
+    getHospitalSubscriptionState(user.hospitalId),
+  ]);
+
+  const isEntitledWard = (wardType: string): boolean =>
+    wardType === "ICU" ? true : wardType !== "EMERGENCY" && sub.hasBedBooking;
+
+  const initialData = {
+    ...rawData,
+    beds: rawData.beds.filter((b) => isEntitledWard(b.wardType)),
+    bookings: rawData.bookings.filter((b) => isEntitledWard(b.bed.wardType)),
+  };
 
   return (
     <EmergencyIcuWorkspace
       hospitalName={user.hospitalName ?? "Your Hospital"}
       initialData={initialData}
+      hasBedBooking={sub.hasBedBooking}
     />
   );
 }

@@ -1,5 +1,5 @@
 export type SubscriptionPlanCode = "MONTHLY" | "YEARLY";
-export type SubscriptionAddonCode = "ICU";
+export type SubscriptionAddonCode = "ICU" | "BED_BOOKING";
 
 export interface CoreModuleItem {
   code: string;
@@ -14,6 +14,7 @@ export interface SubscriptionPlanConfig {
   basePrice: number;
   durationLabel: string;
   durationMonths: number;
+  bedBookingAddonPrice: number;
   icuAddonPrice: number;
   badge?: string;
 }
@@ -55,14 +56,10 @@ export const LOCKED_CORE_MODULES: readonly CoreModuleItem[] = [
     description: "Medicine queue, stock status, and dispensing history",
   },
   {
-    code: "BED_BOOKING",
-    label: "Bed Booking",
-    description: "General, Semi-Private, and Private inpatient beds",
-  },
-  {
     code: "BILLING",
     label: "Billing",
-    description: "GST invoicing, payments, PDF download, and print",
+    description:
+      "Auto-tailored billing (OPD consultancy, inpatient beds, or ICU transfers)",
   },
 ] as const;
 
@@ -74,42 +71,78 @@ export const SUBSCRIPTION_PLANS: Record<
     code: "MONTHLY",
     name: "Monthly Plan",
     tagline: "Flexible month-to-month hospital subscription",
-    basePrice: 999,
+    basePrice: 599,
     durationLabel: "1 month",
     durationMonths: 1,
+    bedBookingAddonPrice: 399,
     icuAddonPrice: 299,
   },
   YEARLY: {
     code: "YEARLY",
     name: "Yearly Plan",
     tagline: "Save ~17% with annual hospital billing",
-    basePrice: 9999,
+    basePrice: 5999,
     durationLabel: "1 year",
     durationMonths: 12,
+    bedBookingAddonPrice: 3999,
     icuAddonPrice: 2999,
     badge: "Best Value",
   },
+};
+
+export const BED_BOOKING_ADDON_CONFIG: SubscriptionAddonConfig = {
+  code: "BED_BOOKING",
+  name: "Bed Booking Module",
+  description:
+    "Unlocks inpatient Bed Booking (General, Semi-Private, Private wards), doctor admissions, bed pricing settings, and full IPD billing.",
+  monthlyPrice: SUBSCRIPTION_PLANS.MONTHLY.bedBookingAddonPrice,
+  yearlyPrice: SUBSCRIPTION_PLANS.YEARLY.bedBookingAddonPrice,
 };
 
 export const ICU_ADDON_CONFIG: SubscriptionAddonConfig = {
   code: "ICU",
   name: "Emergency & ICU Module",
   description:
-    "Unlocks the Emergency & ICU workflow (manual ICU admission + normal-bed-to-ICU transfer), ICU bed pricing, and ICU GST billing.",
+    "Unlocks the Emergency & ICU workflow (manual ICU admission + normal-bed-to-ICU transfer), ICU bed pricing, and timestamped ICU billing.",
   monthlyPrice: SUBSCRIPTION_PLANS.MONTHLY.icuAddonPrice,
   yearlyPrice: SUBSCRIPTION_PLANS.YEARLY.icuAddonPrice,
 };
+
+export const SUBSCRIPTION_ADDON_MAP: Record<
+  SubscriptionAddonCode,
+  SubscriptionAddonConfig
+> = {
+  BED_BOOKING: BED_BOOKING_ADDON_CONFIG,
+  ICU: ICU_ADDON_CONFIG,
+};
+
+export function getBedBookingAddonPrice(planCode: SubscriptionPlanCode): number {
+  return SUBSCRIPTION_PLANS[planCode].bedBookingAddonPrice;
+}
 
 export function getIcuAddonPrice(planCode: SubscriptionPlanCode): number {
   return SUBSCRIPTION_PLANS[planCode].icuAddonPrice;
 }
 
+export function getAddonPrice(
+  planCode: SubscriptionPlanCode,
+  addonCode: SubscriptionAddonCode
+): number {
+  return addonCode === "BED_BOOKING"
+    ? getBedBookingAddonPrice(planCode)
+    : getIcuAddonPrice(planCode);
+}
+
 export function calculatePlanTotal(
   planCode: SubscriptionPlanCode,
-  includeIcu: boolean
+  options: { includeBedBooking?: boolean; includeIcu?: boolean } = {}
 ): number {
   const plan = SUBSCRIPTION_PLANS[planCode];
-  return plan.basePrice + (includeIcu ? plan.icuAddonPrice : 0);
+  return (
+    plan.basePrice +
+    (options.includeBedBooking ? plan.bedBookingAddonPrice : 0) +
+    (options.includeIcu ? plan.icuAddonPrice : 0)
+  );
 }
 
 export function formatSubscriptionPrice(amount: number): string {

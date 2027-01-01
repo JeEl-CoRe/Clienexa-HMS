@@ -18,20 +18,31 @@ async function ReceptionistQueueContent(): Promise<React.JSX.Element> {
       redirect("/receptionist/choose-plan");
     }
     const hospitalId = user.hospitalId;
+    const showAvailableBeds = sub.hasBedBooking || sub.hasIcu;
+    const excludedTypes: ("EMERGENCY" | "GENERAL" | "SEMI_PRIVATE" | "PRIVATE" | "ICU")[] = [
+      "EMERGENCY",
+      ...(!sub.hasBedBooking
+        ? (["GENERAL", "SEMI_PRIVATE", "PRIVATE"] as const)
+        : []),
+      ...(!sub.hasIcu ? (["ICU"] as const) : []),
+    ];
+
     const [hospitalBeds, appointments, doctors] = await Promise.all([
-      prisma.bed.findMany({
-        where: {
-          hospitalId,
-          type: {
-            notIn: sub.hasIcu ? ["EMERGENCY"] : ["EMERGENCY", "ICU"],
-          },
-        },
-        select: {
-          totalCount: true,
-          occupiedCount: true,
-          maintenanceCount: true,
-        },
-      }),
+      showAvailableBeds
+        ? prisma.bed.findMany({
+            where: {
+              hospitalId,
+              type: {
+                notIn: excludedTypes,
+              },
+            },
+            select: {
+              totalCount: true,
+              occupiedCount: true,
+              maintenanceCount: true,
+            },
+          })
+        : Promise.resolve([]),
       listHospitalAppointments(hospitalId),
       listHospitalDoctors(hospitalId),
     ]);
@@ -46,6 +57,7 @@ async function ReceptionistQueueContent(): Promise<React.JSX.Element> {
         initialAppointments={appointments}
         initialDoctors={doctors}
         initialAvailableBeds={availableBeds}
+        showAvailableBeds={showAvailableBeds}
         receptionistName={user.name}
       />
     );
@@ -56,6 +68,7 @@ async function ReceptionistQueueContent(): Promise<React.JSX.Element> {
       initialAppointments={[]}
       initialDoctors={[]}
       initialAvailableBeds={0}
+      showAvailableBeds={false}
       receptionistName={user.name}
     />
   );

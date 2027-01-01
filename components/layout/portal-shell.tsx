@@ -38,6 +38,7 @@ export interface PortalShellUser {
   role: AppRole;
   hospitalName: string | null;
   hasActiveSubscription?: boolean;
+  hasBedBookingAccess?: boolean;
   hasEmergencyIcuAccess?: boolean;
 }
 
@@ -79,7 +80,13 @@ export function PortalShell({
     if (isUnpaidReceptionist) {
       return item.href === "/receptionist/subscription";
     }
-    return !item.requiresEmergencyIcu || Boolean(user.hasEmergencyIcuAccess);
+    if (item.requiresBedBooking && !user.hasBedBookingAccess) {
+      return false;
+    }
+    if (item.requiresEmergencyIcu && !user.hasEmergencyIcuAccess) {
+      return false;
+    }
+    return true;
   });
   const rootHref = isUnpaidReceptionist
     ? "/receptionist/choose-plan"

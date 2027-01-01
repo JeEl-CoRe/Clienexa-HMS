@@ -3,7 +3,7 @@ import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { transferBedBooking } from "@/lib/services/bed-bookings";
-import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { transferBedBookingSchema } from "@/lib/validators/bed-booking";
 
 export async function POST(
@@ -43,24 +43,63 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const targetBed = await prisma.hospitalBed.findFirst({
-    where: {
-      id: parsed.data.targetBedId,
-      hospitalId: guard.user.hospitalId,
-    },
-    select: { wardType: true },
-  });
-  if (targetBed?.wardType === "ICU") {
-    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
-    if (!hasIcu) {
+  const [existingBooking, targetBed, sub] = await Promise.all([
+    prisma.bedBooking.findFirst({
+      where: { id, hospitalId: guard.user.hospitalId },
+      select: { bed: { select: { wardType: true } } },
+    }),
+    prisma.hospitalBed.findFirst({
+      where: {
+        id: parsed.data.targetBedId,
+        hospitalId: guard.user.hospitalId,
+      },
+      select: { wardType: true },
+    }),
+    getHospitalSubscriptionState(guard.user.hospitalId),
+  ]);
+
+  if (existingBooking) {
+    if (existingBooking.bed.wardType === "ICU" && !sub.hasIcu) {
       return NextResponse.json(
         {
+          code: "MODULE_LOCKED",
           error:
-            "ICU Module is locked on your hospital's current plan. Purchase the ICU Module to transfer patients into ICU beds.",
+            "Emergency & ICU Module is locked on your hospital's current plan.",
         },
         { status: 403 }
       );
     }
+    if (existingBooking.bed.wardType !== "ICU" && !sub.hasBedBooking) {
+      return NextResponse.json(
+        {
+          code: "MODULE_LOCKED",
+          error:
+            "Bed Booking Module is locked on your hospital's current plan.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
+  if (targetBed?.wardType === "ICU" && !sub.hasIcu) {
+    return NextResponse.json(
+      {
+        code: "MODULE_LOCKED",
+        error:
+          "ICU Module is locked on your hospital's current plan. Purchase the ICU Module to transfer patients into ICU beds.",
+      },
+      { status: 403 }
+    );
+  }
+  if (targetBed && targetBed.wardType !== "ICU" && !sub.hasBedBooking) {
+    return NextResponse.json(
+      {
+        code: "MODULE_LOCKED",
+        error:
+          "Bed Booking Module is locked on your hospital's current plan. Purchase Bed Booking to transfer patients into normal ward beds.",
+      },
+      { status: 403 }
+    );
   }
 
   try {

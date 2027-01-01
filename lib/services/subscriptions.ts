@@ -5,7 +5,7 @@ import { BED_CATEGORIES, formatPhysicalBedNumber } from "@/lib/beds";
 import {
   addPlanDuration,
   calculatePlanTotal,
-  getIcuAddonPrice,
+  getAddonPrice,
   SUBSCRIPTION_CURRENCY,
   SUBSCRIPTION_PLANS,
   type SubscriptionPlanCode,
@@ -22,6 +22,18 @@ import {
 
 export type HospitalModuleCode = SubscriptionAddonCode;
 
+export type HospitalBillingMode =
+  | "OPD_ONLY"
+  | "IPD_BED"
+  | "ICU_ONLY"
+  | "IPD_BED_AND_ICU";
+
+const NORMAL_BED_TYPES = new Set<BedType>([
+  BedType.GENERAL,
+  BedType.SEMI_PRIVATE,
+  BedType.PRIVATE,
+]);
+
 export interface HospitalSubscriptionState {
   hospitalId: string;
   hospitalName: string;
@@ -31,11 +43,17 @@ export interface HospitalSubscriptionState {
   planCode: SubscriptionPlanCode | null;
   status: "ACTIVE" | "EXPIRED" | "CANCELLED" | "NONE";
   basePrice: number;
+  bedBookingAddonPrice: number;
   icuAddonPrice: number;
   totalPrice: number;
+  hasBedBookingAddon: boolean;
+  hospitalHasNormalBeds: boolean;
+  hasBedBooking: boolean;
+  bedBookingPurchasedAt: string | null;
   hasIcuAddon: boolean;
   hospitalHasIcuBeds: boolean;
   hasIcu: boolean;
+  billingMode: HospitalBillingMode;
   enabledModules: HospitalModuleCode[];
   icuPurchasedAt: string | null;
   startsAt: string | null;
@@ -46,6 +64,7 @@ export interface HospitalSubscriptionState {
 interface RawHospitalEntitlementSnapshot {
   hospitalId: string;
   hospitalName: string;
+  hospitalHasNormalBeds: boolean;
   hospitalHasIcuBeds: boolean;
   latestSub: {
     id: string;
@@ -144,18 +163,13 @@ async function fetchRawHospitalEntitlementsUncached(
       name: true,
       beds: {
         where: {
-          type: BedType.ICU,
           totalCount: { gt: 0 },
         },
-        select: { id: true },
-        take: 1,
+        select: { type: true },
       },
       physicalBeds: {
-        where: {
-          wardType: BedType.ICU,
-        },
-        select: { id: true },
-        take: 1,
+        distinct: ["wardType"],
+        select: { wardType: true },
       },
       subscriptions: {
         orderBy: [{ createdAt: "desc" }],
@@ -182,14 +196,30 @@ async function fetchRawHospitalEntitlementsUncached(
     },
   });
 
+  const configuredTypes = new Set<BedType>();
+  for (const b of hospital?.beds ?? []) {
+    configuredTypes.add(b.type);
+  }
+  for (const pb of hospital?.physicalBeds ?? []) {
+    configuredTypes.add(pb.wardType);
+  }
+
+  let hospitalHasNormalBeds = false;
+  for (const t of NORMAL_BED_TYPES) {
+    if (configuredTypes.has(t)) {
+      hospitalHasNormalBeds = true;
+      break;
+    }
+  }
+  const hospitalHasIcuBeds = configuredTypes.has(BedType.ICU);
+
   const latest = hospital?.subscriptions[0] ?? null;
 
   return {
     hospitalId,
     hospitalName: hospital?.name ?? "Your Hospital",
-    hospitalHasIcuBeds: Boolean(
-      (hospital?.beds.length ?? 0) > 0 || (hospital?.physicalBeds.length ?? 0) > 0
-    ),
+    hospitalHasNormalBeds,
+    hospitalHasIcuBeds,
     latestSub: latest
       ? {
           id: latest.id,
@@ -219,10 +249,26 @@ async function loadCachedHospitalEntitlements(
   return fetchRawHospitalEntitlementsUncached(hospitalId);
 }
 
+function resolveBillingMode(
+  hasBedBooking: boolean,
+  hasIcu: boolean
+): HospitalBillingMode {
+  if (hasBedBooking && hasIcu) return "IPD_BED_AND_ICU";
+  if (hasBedBooking) return "IPD_BED";
+  if (hasIcu) return "ICU_ONLY";
+  return "OPD_ONLY";
+}
+
 function evaluateEntitlements(
   raw: RawHospitalEntitlementSnapshot
 ): HospitalSubscriptionState {
-  const { hospitalId, hospitalName, hospitalHasIcuBeds, latestSub } = raw;
+  const {
+    hospitalId,
+    hospitalName,
+    hospitalHasNormalBeds,
+    hospitalHasIcuBeds,
+    latestSub,
+  } = raw;
 
   if (!latestSub) {
     return {
@@ -234,11 +280,17 @@ function evaluateEntitlements(
       planCode: null,
       status: "NONE",
       basePrice: 0,
+      bedBookingAddonPrice: 0,
       icuAddonPrice: 0,
       totalPrice: 0,
+      hasBedBookingAddon: false,
+      hospitalHasNormalBeds,
+      hasBedBooking: false,
+      bedBookingPurchasedAt: null,
       hasIcuAddon: false,
       hospitalHasIcuBeds,
       hasIcu: false,
+      billingMode: "OPD_ONLY",
       enabledModules: [],
       icuPurchasedAt: null,
       startsAt: null,
@@ -260,26 +312,31 @@ function evaluateEntitlements(
         : "ACTIVE";
 
   const hasActivePlan = effectiveStatus === "ACTIVE";
+  const bedAddon =
+    latestSub.addons.find(
+      (addon) => addon.addonCode === SubscriptionAddonCode.BED_BOOKING
+    ) ?? null;
   const icuAddon =
     latestSub.addons.find(
       (addon) => addon.addonCode === SubscriptionAddonCode.ICU
     ) ?? null;
+
+  // Dual Gate per module: BOTH active paid add-on AND matching bed types configured on hospital
+  const hasBedBookingAddon = hasActivePlan && Boolean(bedAddon);
+  const hasBedBooking = hasBedBookingAddon && hospitalHasNormalBeds;
+
   const hasIcuAddon = hasActivePlan && Boolean(icuAddon);
-  // Dual Gate: BOTH active Emergency & ICU subscription add-on AND ICU beds configured on hospital
   const hasIcu = hasIcuAddon && hospitalHasIcuBeds;
 
   const enabledModules: HospitalModuleCode[] = [];
-  if (hasActivePlan) {
-    for (const addon of latestSub.addons) {
-      if (addon.addonCode === SubscriptionAddonCode.ICU) {
-        if (hospitalHasIcuBeds) {
-          enabledModules.push(addon.addonCode);
-        }
-      } else {
-        enabledModules.push(addon.addonCode);
-      }
-    }
+  if (hasBedBooking) {
+    enabledModules.push(SubscriptionAddonCode.BED_BOOKING);
   }
+  if (hasIcu) {
+    enabledModules.push(SubscriptionAddonCode.ICU);
+  }
+
+  const billingMode = resolveBillingMode(hasBedBooking, hasIcu);
 
   return {
     hospitalId,
@@ -290,11 +347,17 @@ function evaluateEntitlements(
     planCode: latestSub.planCode,
     status: effectiveStatus,
     basePrice: latestSub.basePrice,
+    bedBookingAddonPrice: bedAddon?.price ?? 0,
     icuAddonPrice: icuAddon?.price ?? 0,
     totalPrice: latestSub.totalPrice,
+    hasBedBookingAddon,
+    hospitalHasNormalBeds,
+    hasBedBooking,
+    bedBookingPurchasedAt: bedAddon ? bedAddon.purchasedAt : null,
     hasIcuAddon,
     hospitalHasIcuBeds,
     hasIcu,
+    billingMode,
     enabledModules,
     icuPurchasedAt: icuAddon ? icuAddon.purchasedAt : null,
     startsAt: latestSub.startsAt,
@@ -325,6 +388,12 @@ export async function hospitalHasModule(
   return state.enabledModules.includes(moduleCode);
 }
 
+export async function hospitalHasBedBookingAccess(
+  hospitalId: string | null | undefined
+): Promise<boolean> {
+  return hospitalHasModule(hospitalId, SubscriptionAddonCode.BED_BOOKING);
+}
+
 export async function hospitalHasIcuAccess(
   hospitalId: string | null | undefined
 ): Promise<boolean> {
@@ -335,20 +404,18 @@ export async function activateSubscriptionPlan(params: {
   hospitalId: string;
   userId: string;
   planCode: SubscriptionPlanCode;
-  includeIcu: boolean;
+  includeBedBooking?: boolean;
+  includeIcu?: boolean;
 }): Promise<HospitalSubscriptionState> {
-  if (params.includeIcu) {
-    const [totalBedsConfigured, icuConfigured] = await Promise.all([
-      prisma.bed.count({ where: { hospitalId: params.hospitalId } }),
-      prisma.bed.count({
-        where: {
-          hospitalId: params.hospitalId,
-          type: BedType.ICU,
-          totalCount: { gt: 0 },
-        },
-      }),
-    ]);
-    if (totalBedsConfigured > 0 && icuConfigured === 0) {
+  const includeBedBooking = Boolean(params.includeBedBooking);
+  const includeIcu = Boolean(params.includeIcu);
+
+  if (includeBedBooking || includeIcu) {
+    const raw = await fetchRawHospitalEntitlementsUncached(params.hospitalId);
+    if (includeBedBooking && !raw.hospitalHasNormalBeds) {
+      throw new Error("HOSPITAL_NO_NORMAL_BEDS");
+    }
+    if (includeIcu && !raw.hospitalHasIcuBeds) {
       throw new Error("HOSPITAL_NO_ICU_BEDS");
     }
   }
@@ -357,11 +424,43 @@ export async function activateSubscriptionPlan(params: {
   const expiresAt = addPlanDuration(now, params.planCode);
   const plan = SUBSCRIPTION_PLANS[params.planCode];
   const basePrice = plan.basePrice;
-  const icuPrice = params.includeIcu ? getIcuAddonPrice(params.planCode) : 0;
-  const totalPrice = calculatePlanTotal(params.planCode, params.includeIcu);
+  const bedBookingPrice = includeBedBooking
+    ? getAddonPrice(params.planCode, SubscriptionAddonCode.BED_BOOKING)
+    : 0;
+  const icuPrice = includeIcu
+    ? getAddonPrice(params.planCode, SubscriptionAddonCode.ICU)
+    : 0;
+  const totalPrice = calculatePlanTotal(params.planCode, {
+    includeBedBooking,
+    includeIcu,
+  });
   const paymentRef = `DEMO-${params.planCode}-${randomBytes(3)
     .toString("hex")
     .toUpperCase()}`;
+
+  const addonsToCreate: Array<{
+    addonCode: SubscriptionAddonCode;
+    price: number;
+    isActive: boolean;
+    purchasedAt: Date;
+  }> = [];
+
+  if (includeBedBooking) {
+    addonsToCreate.push({
+      addonCode: SubscriptionAddonCode.BED_BOOKING,
+      price: bedBookingPrice,
+      isActive: true,
+      purchasedAt: now,
+    });
+  }
+  if (includeIcu) {
+    addonsToCreate.push({
+      addonCode: SubscriptionAddonCode.ICU,
+      price: icuPrice,
+      isActive: true,
+      purchasedAt: now,
+    });
+  }
 
   await prisma.$transaction(async (tx) => {
     // Expire/replace any prior ACTIVE subscription record while preserving history
@@ -386,15 +485,10 @@ export async function activateSubscriptionPlan(params: {
         expiresAt,
         paymentMode: "DEMO",
         paymentRef,
-        ...(params.includeIcu
+        ...(addonsToCreate.length > 0
           ? {
               addons: {
-                create: {
-                  addonCode: SubscriptionAddonCode.ICU,
-                  price: icuPrice,
-                  isActive: true,
-                  purchasedAt: now,
-                },
+                create: addonsToCreate,
               },
             }
           : {}),
@@ -412,8 +506,10 @@ export async function activateSubscriptionPlan(params: {
         metadata: {
           hospitalId: params.hospitalId,
           planCode: params.planCode,
-          includeIcu: params.includeIcu,
+          includeBedBooking,
+          includeIcu,
           basePrice,
+          bedBookingPrice,
           icuPrice,
           totalPrice,
           expiresAt: expiresAt.toISOString(),
@@ -423,8 +519,7 @@ export async function activateSubscriptionPlan(params: {
     });
   });
 
-  // Ensure starter beds exist for brand-new owner hospitals
-  await seedStarterBedsForHospital(params.hospitalId);
+  // Never auto-seed beds during plan activation — 0-bed OPD clinics must remain 0-bed.
   invalidateHospitalEntitlements(params.hospitalId);
 
   // Bypass React.cache() for post-mutation read within this same request
@@ -433,9 +528,10 @@ export async function activateSubscriptionPlan(params: {
   );
 }
 
-export async function purchaseIcuAddon(params: {
+export async function purchaseSubscriptionAddon(params: {
   hospitalId: string;
   userId: string;
+  addonCode: SubscriptionAddonCode;
 }): Promise<HospitalSubscriptionState> {
   // Always read uncached DB state before mutating to prevent races
   const current = evaluateEntitlements(
@@ -444,15 +540,25 @@ export async function purchaseIcuAddon(params: {
   if (!current.hasActivePlan || !current.subscriptionId || !current.planCode) {
     throw new Error("NO_ACTIVE_PLAN");
   }
-  if (!current.hospitalHasIcuBeds) {
-    throw new Error("HOSPITAL_NO_ICU_BEDS");
-  }
-  if (current.hasIcuAddon) {
-    throw new Error("ICU_ALREADY_ACTIVE");
+
+  if (params.addonCode === SubscriptionAddonCode.BED_BOOKING) {
+    if (!current.hospitalHasNormalBeds) {
+      throw new Error("HOSPITAL_NO_NORMAL_BEDS");
+    }
+    if (current.hasBedBookingAddon) {
+      throw new Error("ADDON_ALREADY_ACTIVE");
+    }
+  } else if (params.addonCode === SubscriptionAddonCode.ICU) {
+    if (!current.hospitalHasIcuBeds) {
+      throw new Error("HOSPITAL_NO_ICU_BEDS");
+    }
+    if (current.hasIcuAddon) {
+      throw new Error("ICU_ALREADY_ACTIVE");
+    }
   }
 
-  const icuPrice = getIcuAddonPrice(current.planCode);
-  const newTotal = current.basePrice + icuPrice;
+  const addonPrice = getAddonPrice(current.planCode, params.addonCode);
+  const newTotal = current.totalPrice + addonPrice;
   const now = new Date();
 
   await prisma.$transaction(async (tx) => {
@@ -460,18 +566,18 @@ export async function purchaseIcuAddon(params: {
       where: {
         subscriptionId_addonCode: {
           subscriptionId: current.subscriptionId!,
-          addonCode: SubscriptionAddonCode.ICU,
+          addonCode: params.addonCode,
         },
       },
       create: {
         subscriptionId: current.subscriptionId!,
-        addonCode: SubscriptionAddonCode.ICU,
-        price: icuPrice,
+        addonCode: params.addonCode,
+        price: addonPrice,
         isActive: true,
         purchasedAt: now,
       },
       update: {
-        price: icuPrice,
+        price: addonPrice,
         isActive: true,
         purchasedAt: now,
       },
@@ -486,13 +592,17 @@ export async function purchaseIcuAddon(params: {
       data: {
         actorId: params.userId,
         actorRole: Role.RECEPTIONIST,
-        action: "SUBSCRIPTION_ICU_PURCHASED",
+        action:
+          params.addonCode === SubscriptionAddonCode.ICU
+            ? "SUBSCRIPTION_ICU_PURCHASED"
+            : "SUBSCRIPTION_BED_BOOKING_PURCHASED",
         entityType: "Subscription",
         entityId: current.subscriptionId!,
         metadata: {
           hospitalId: params.hospitalId,
           planCode: current.planCode,
-          icuPrice,
+          addonCode: params.addonCode,
+          addonPrice,
           newTotal,
         },
       },
@@ -504,4 +614,15 @@ export async function purchaseIcuAddon(params: {
   return evaluateEntitlements(
     await fetchRawHospitalEntitlementsUncached(params.hospitalId)
   );
+}
+
+export async function purchaseIcuAddon(params: {
+  hospitalId: string;
+  userId: string;
+}): Promise<HospitalSubscriptionState> {
+  return purchaseSubscriptionAddon({
+    hospitalId: params.hospitalId,
+    userId: params.userId,
+    addonCode: SubscriptionAddonCode.ICU,
+  });
 }

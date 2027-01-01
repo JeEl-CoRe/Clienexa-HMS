@@ -95,7 +95,7 @@ const INITIAL_BED_CATEGORIES: BedCategoryDraft[] = [
     type: "ICU",
     label: BED_CATEGORIES[3].label,
     ward: BED_CATEGORIES[3].defaultWard,
-    totalCount: "8",
+    totalCount: "0",
     pricePerDay: String(BED_CATEGORIES[3].defaultPricePerDay),
   },
 ];
@@ -890,10 +890,11 @@ export function ConnectHospitalForm(): React.JSX.Element {
                 4. Bed Capacity by Category &amp; Per-Day Pricing
               </CardTitle>
               <CardDescription className="text-xs text-copy-muted">
-                Enter how many beds your hospital has in each of the 5
-                categories (enter 0 if a category is not offered). Your
-                receptionist can update counts and prices anytime after
-                approval.
+                Enter how many beds your hospital has in each category (small
+                OPD-only clinics can leave all counts at 0). Bed Booking and
+                Emergency &amp; ICU add-ons unlock based on the bed types
+                configured above 0. Your receptionist can update counts and
+                prices anytime after approval.
               </CardDescription>
             </div>
             <span className="rounded-xl border border-brand/30 bg-accent-dim px-3 py-1 font-mono text-xs font-semibold text-brand">

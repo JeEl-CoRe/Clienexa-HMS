@@ -147,6 +147,7 @@ export interface ActiveConsultationWorkspaceProps {
   appointment: DoctorAppointmentItem;
   todayIsoDate: string;
   waitingAfterCurrentCount: number;
+  hasBedBooking?: boolean;
   onCompleted: (message: string) => Promise<void>;
 }
 
@@ -154,6 +155,7 @@ export function ActiveConsultationWorkspace({
   appointment,
   todayIsoDate,
   waitingAfterCurrentCount,
+  hasBedBooking = true,
   onCompleted,
 }: ActiveConsultationWorkspaceProps): React.JSX.Element {
   // Medical Report state
@@ -1317,24 +1319,26 @@ export function ActiveConsultationWorkspace({
               )}
             </button>
 
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handleFinalizeConsultation("admit")}
-              className="inline-flex h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#1D4ED8]/35 bg-[#DFE9FC] px-6 text-sm font-bold text-[#1D4ED8] shadow-sm transition-all hover:bg-[#D0E0FC] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {submittingAction === "admit" ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" />
-                  {progressLabel || "Admitting..."}
-                </>
-              ) : (
-                <>
-                  <BedDouble className="size-4" />
-                  Admit the Patient
-                </>
-              )}
-            </button>
+            {hasBedBooking && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleFinalizeConsultation("admit")}
+                className="inline-flex h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#1D4ED8]/35 bg-[#DFE9FC] px-6 text-sm font-bold text-[#1D4ED8] shadow-sm transition-all hover:bg-[#D0E0FC] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {submittingAction === "admit" ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    {progressLabel || "Admitting..."}
+                  </>
+                ) : (
+                  <>
+                    <BedDouble className="size-4" />
+                    Admit the Patient
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </section>

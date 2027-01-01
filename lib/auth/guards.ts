@@ -27,6 +27,9 @@ export interface RoleGuardOptions {
 }
 
 function getModuleLockedErrorMessage(moduleCode: HospitalModuleCode): string {
+  if (moduleCode === "BED_BOOKING") {
+    return "Bed Booking is unavailable for your hospital. Both normal ward beds and the Bed Booking subscription module are required.";
+  }
   if (moduleCode === "ICU") {
     return "Emergency & ICU is unavailable for your hospital. Both ICU beds and the Emergency & ICU subscription module are required.";
   }
@@ -71,7 +74,10 @@ export async function requireRole(
       !sub.enabledModules.includes(options.requiredModule)
     ) {
       if (user.role === "RECEPTIONIST") {
-        redirect("/receptionist/bed-booking");
+        if (options.requiredModule === "ICU" && sub.hasBedBooking) {
+          redirect("/receptionist/bed-booking");
+        }
+        redirect("/receptionist");
       }
       redirect(ROLE_HOME_PATH[user.role]);
     }

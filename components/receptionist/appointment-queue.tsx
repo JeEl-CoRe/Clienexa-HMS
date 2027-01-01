@@ -48,6 +48,7 @@ interface AppointmentQueueProps {
   initialAppointments: ReceptionistAppointmentItem[];
   initialDoctors: HospitalDoctorOption[];
   initialAvailableBeds: number;
+  showAvailableBeds?: boolean;
   receptionistName?: string;
 }
 
@@ -124,6 +125,7 @@ export function AppointmentQueue({
   initialAppointments,
   initialDoctors,
   initialAvailableBeds,
+  showAvailableBeds = true,
   receptionistName,
 }: AppointmentQueueProps): React.JSX.Element {
   void receptionistName;
@@ -328,12 +330,16 @@ export function AppointmentQueue({
       icon: ClipboardList,
       href: "/receptionist",
     },
-    {
-      label: "Available Beds",
-      value: availableBeds,
-      icon: BedDouble,
-      href: "/receptionist/beds",
-    },
+    ...(showAvailableBeds
+      ? [
+          {
+            label: "Available Beds",
+            value: availableBeds,
+            icon: BedDouble,
+            href: "/receptionist/beds",
+          },
+        ]
+      : []),
   ];
 
   const visible = appointments.filter((item) => {

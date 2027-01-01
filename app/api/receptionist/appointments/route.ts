@@ -8,7 +8,7 @@ import {
   listHospitalAppointments,
   listHospitalDoctors,
 } from "@/lib/services/receptionist-appointments";
-import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { createManualAppointmentSchema } from "@/lib/validators/receptionist";
 
 export async function GET(): Promise<NextResponse> {
@@ -23,23 +23,33 @@ export async function GET(): Promise<NextResponse> {
   }
 
   const hospitalId = guard.user.hospitalId;
-  const hasIcu = await hospitalHasIcuAccess(hospitalId);
+  const sub = await getHospitalSubscriptionState(hospitalId);
+  const showAvailableBeds = sub.hasBedBooking || sub.hasIcu;
+  const excludedTypes: ("EMERGENCY" | "GENERAL" | "SEMI_PRIVATE" | "PRIVATE" | "ICU")[] = [
+    "EMERGENCY",
+    ...(!sub.hasBedBooking
+      ? (["GENERAL", "SEMI_PRIVATE", "PRIVATE"] as const)
+      : []),
+    ...(!sub.hasIcu ? (["ICU"] as const) : []),
+  ];
   const [appointments, doctors, hospitalBeds] = await Promise.all([
     listHospitalAppointments(hospitalId),
     listHospitalDoctors(hospitalId),
-    prisma.bed.findMany({
-      where: {
-        hospitalId,
-        type: {
-          notIn: hasIcu ? ["EMERGENCY"] : ["EMERGENCY", "ICU"],
-        },
-      },
-      select: {
-        totalCount: true,
-        occupiedCount: true,
-        maintenanceCount: true,
-      },
-    }),
+    showAvailableBeds
+      ? prisma.bed.findMany({
+          where: {
+            hospitalId,
+            type: {
+              notIn: excludedTypes,
+            },
+          },
+          select: {
+            totalCount: true,
+            occupiedCount: true,
+            maintenanceCount: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   const availableBeds = hospitalBeds.reduce(

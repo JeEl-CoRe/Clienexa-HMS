@@ -12,7 +12,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const guard = await requireApiRole(["RECEPTIONIST"]);
+  const guard = await requireApiRole(["RECEPTIONIST"], {
+    requiredModule: "BED_BOOKING",
+  });
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {

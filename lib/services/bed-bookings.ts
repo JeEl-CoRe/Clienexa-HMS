@@ -812,10 +812,13 @@ export async function transferBedBooking(params: {
         ? `${existing.notes}\n${transferNote}`
         : transferNote;
 
+      const now = new Date();
+
       await tx.bedBooking.update({
         where: { id: existing.id },
         data: {
           status: BedBookingStatus.TRANSFERRED,
+          actualDischargeDate: now,
           notes: mergedOldNotes,
         },
       });
@@ -846,7 +849,8 @@ export async function transferBedBooking(params: {
           bookingType: nextBookingType,
           priority: nextPriority,
           status: BedBookingStatus.OCCUPIED,
-          admissionDate: existing.admissionDate,
+          // Exact second of transfer so new ward/ICU rate starts immediately at transfer
+          admissionDate: now,
           expectedDischargeDate: isTransferToIcu
             ? null
             : existing.expectedDischargeDate,

@@ -3,7 +3,7 @@ import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { updateHospitalBedById } from "@/lib/services/receptionist-beds";
-import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { updateBedPriceSchema } from "@/lib/validators/bed";
 
 export async function PATCH(
@@ -51,13 +51,24 @@ export async function PATCH(
     where: { id, hospitalId: guard.user.hospitalId },
     select: { type: true },
   });
-  if (targetBed?.type === "ICU") {
-    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
-    if (!hasIcu) {
+  if (targetBed) {
+    const sub = await getHospitalSubscriptionState(guard.user.hospitalId);
+    if (targetBed.type === "ICU" && !sub.hasIcu) {
       return NextResponse.json(
         {
+          code: "MODULE_LOCKED",
           error:
             "ICU Module is locked on your current plan. Purchase the ICU Module from My Subscription to manage ICU beds.",
+        },
+        { status: 403 }
+      );
+    }
+    if (targetBed.type !== "ICU" && !sub.hasBedBooking) {
+      return NextResponse.json(
+        {
+          code: "MODULE_LOCKED",
+          error:
+            "Bed Booking Module is locked on your current plan. Purchase Bed Booking from My Subscription to manage inpatient ward beds.",
         },
         { status: 403 }
       );

@@ -6,7 +6,7 @@ import {
   type BedCategoryType,
 } from "@/lib/beds";
 import { prisma } from "@/lib/db";
-import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import {
   calculateDistanceKm,
   DEFAULT_SEARCH_RADIUS_KM,
@@ -243,8 +243,8 @@ export async function getApprovedHospitalDetail(
   if (!hospital) return null;
 
   const { start: todayStart, end: todayEnd } = getUtcDayBounds(new Date());
-  const [hasIcu, activeTodayCounts] = await Promise.all([
-    hospitalHasIcuAccess(hospital.id),
+  const [sub, activeTodayCounts] = await Promise.all([
+    getHospitalSubscriptionState(hospital.id),
     prisma.appointment.groupBy({
       by: ["doctorId"],
       where: {
@@ -302,7 +302,9 @@ export async function getApprovedHospitalDetail(
         };
       }),
     beds: BED_CATEGORIES.filter(
-      (meta) => meta.type !== "EMERGENCY" && (hasIcu || meta.type !== "ICU")
+      (meta) =>
+        meta.type !== "EMERGENCY" &&
+        (meta.type === "ICU" ? sub.hasIcu : sub.hasBedBooking)
     )
       .map((meta) =>
         hospital.beds.find((b) => b.type === meta.type && b.totalCount > 0)

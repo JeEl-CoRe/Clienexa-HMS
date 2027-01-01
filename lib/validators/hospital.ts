@@ -88,7 +88,7 @@ export const connectHospitalSchema = z
       ),
     beds: z
       .array(bedCategoryInputSchema)
-      .min(1, "Configure at least one bed category")
+      .min(0)
       .max(5, "Only the 5 standard bed categories are allowed"),
   })
   .superRefine((data, ctx) => {
@@ -104,7 +104,6 @@ export const connectHospitalSchema = z
     }
 
     const seenTypes = new Set<string>();
-    let totalBeds = 0;
 
     for (let i = 0; i < data.beds.length; i++) {
       const cat = data.beds[i];
@@ -116,15 +115,6 @@ export const connectHospitalSchema = z
         });
       }
       seenTypes.add(cat.type);
-      totalBeds += cat.totalCount;
-    }
-
-    if (totalBeds < 1) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["beds"],
-        message: "Enter at least 1 bed in one of the 5 bed categories.",
-      });
     }
   });
 

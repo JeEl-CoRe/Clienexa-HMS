@@ -29,8 +29,12 @@ async function VerifiedPortalWrapper({
       : null;
 
   const hasActiveSubscription = sub ? sub.hasActivePlan : true;
+  const hasBedBookingAccess =
+    (user.role === "RECEPTIONIST" || user.role === "DOCTOR") &&
+    Boolean(sub?.hasBedBooking);
   const hasEmergencyIcuAccess =
-    (user.role === "RECEPTIONIST" || user.role === "DOCTOR") && Boolean(sub?.hasIcu);
+    (user.role === "RECEPTIONIST" || user.role === "DOCTOR") &&
+    Boolean(sub?.hasIcu);
 
   return (
     <PortalShell
@@ -41,6 +45,7 @@ async function VerifiedPortalWrapper({
         role: user.role,
         hospitalName: user.hospitalName,
         hasActiveSubscription,
+        hasBedBookingAccess,
         hasEmergencyIcuAccess,
       }}
     >

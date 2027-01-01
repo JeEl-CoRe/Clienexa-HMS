@@ -95,6 +95,26 @@ export async function PATCH(
           { status: 403 }
         );
       }
+      if (error.message === "BED_BOOKING_MODULE_LOCKED") {
+        return NextResponse.json(
+          {
+            code: "MODULE_LOCKED",
+            error:
+              "Bed Booking Module is locked on your current plan. Purchase Bed Booking from My Subscription to edit inpatient bed charges.",
+          },
+          { status: 403 }
+        );
+      }
+      if (error.message === "OPD_BILLING_ONLY") {
+        return NextResponse.json(
+          {
+            code: "OPD_BILLING_ONLY",
+            error:
+              "OPD-only billing supports doctor consultancy fees (with medicines displayed as paid/read-only).",
+          },
+          { status: 403 }
+        );
+      }
       if (error.message === "PHARMACY_AUTO_ONLY") {
         return NextResponse.json(
           {

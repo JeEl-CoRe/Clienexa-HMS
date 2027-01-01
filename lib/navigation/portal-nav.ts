@@ -23,6 +23,7 @@ export interface PortalNavItem {
   href: string;
   icon: PortalNavIcon;
   description: string;
+  requiresBedBooking?: boolean;
   requiresEmergencyIcu?: boolean;
 }
 
@@ -92,6 +93,7 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       href: "/receptionist/bed-booking",
       icon: "bed-double",
       description: "Routine admission bed booking, transfer, discharge, availability & pricing settings",
+      requiresBedBooking: true,
     },
     {
       label: "Emergency & ICU",

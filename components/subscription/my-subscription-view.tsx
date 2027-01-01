@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 import {
+  BedDouble,
   Calendar,
   CheckCircle2,
   CreditCard,
@@ -13,11 +14,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
+  BED_BOOKING_ADDON_CONFIG,
   formatSubscriptionPrice,
-  getIcuAddonPrice,
+  getAddonPrice,
   ICU_ADDON_CONFIG,
   LOCKED_CORE_MODULES,
+  SUBSCRIPTION_ADDON_MAP,
   SUBSCRIPTION_PLANS,
+  type SubscriptionAddonCode,
 } from "@/lib/config/subscription-plans";
 import type { HospitalSubscriptionState } from "@/lib/services/subscriptions";
 
@@ -34,35 +38,47 @@ function fmtDate(iso: string | null): string {
   });
 }
 
+const BILLING_MODE_LABEL: Record<
+  HospitalSubscriptionState["billingMode"],
+  string
+> = {
+  OPD_ONLY: "OPD Consultancy Billing",
+  IPD_BED: "Inpatient Bed Billing",
+  ICU_ONLY: "OPD + Direct ICU Billing",
+  IPD_BED_AND_ICU: "Full Bed + ICU Transfer Billing",
+};
+
 export function MySubscriptionView({
   initialSubscription,
 }: MySubscriptionViewProps): React.JSX.Element {
   const router = useRouter();
   const [sub, setSub] =
     React.useState<HospitalSubscriptionState>(initialSubscription);
-  const [buyingIcu, setBuyingIcu] = React.useState(false);
+  const [busyAddon, setBusyAddon] =
+    React.useState<SubscriptionAddonCode | null>(null);
 
   const plan = sub.planCode ? SUBSCRIPTION_PLANS[sub.planCode] : null;
-  const icuUpgradePrice = sub.planCode
-    ? getIcuAddonPrice(sub.planCode)
-    : ICU_ADDON_CONFIG.monthlyPrice;
 
-  async function handleBuyIcu(): Promise<void> {
+  async function handleBuyAddon(
+    addonCode: SubscriptionAddonCode
+  ): Promise<void> {
     if (!sub.planCode) return;
+    const cfg = SUBSCRIPTION_ADDON_MAP[addonCode];
+    const upgradePrice = getAddonPrice(sub.planCode, addonCode);
 
     const confirm = await Swal.fire({
-      title: `Add ${ICU_ADDON_CONFIG.name}`,
+      title: `Add ${cfg.name}`,
       html: `
         <div style="text-align:left;font-size:13px;line-height:1.5;color:#1e293b;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;background:#f8fafc;">
           <div><strong>Hospital:</strong> ${sub.hospitalName}</div>
           <div><strong>Current Plan:</strong> ${plan?.name ?? sub.planCode}</div>
-          <div style="margin:6px 0;"><strong>Add-on:</strong> ${ICU_ADDON_CONFIG.name}</div>
+          <div style="margin:6px 0;"><strong>Add-on:</strong> ${cfg.name}</div>
           <div style="font-size:12px;color:#475569;margin-bottom:8px;">
-            Unlocks Emergency &amp; ICU admission, normal-bed-to-ICU transfer, ICU Bed Pricing, and Billing GST settings immediately.
+            ${cfg.description}
           </div>
           <div style="border-top:1px solid #cbd5e1;padding-top:8px;display:flex;justify-content:space-between;font-size:15px;font-weight:800;color:#0f172a;">
             <span>Total Payable (Demo)</span>
-            <span>${formatSubscriptionPrice(icuUpgradePrice)}</span>
+            <span>${formatSubscriptionPrice(upgradePrice)}</span>
           </div>
         </div>
       `,
@@ -77,10 +93,10 @@ export function MySubscriptionView({
 
     if (!confirm.isConfirmed) return;
 
-    setBuyingIcu(true);
+    setBusyAddon(addonCode);
     void Swal.fire({
       title: "Processing Payment...",
-      text: "Unlocking ICU Module for your hospital (Demo mode)",
+      text: `Unlocking ${cfg.name} for your hospital (Demo mode)`,
       allowOutsideClick: false,
       allowEscapeKey: false,
       showConfirmButton: false,
@@ -90,8 +106,10 @@ export function MySubscriptionView({
     });
 
     try {
-      const res = await fetch("/api/receptionist/subscription/icu", {
+      const res = await fetch("/api/receptionist/subscription/addon", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ addonCode }),
       });
       const json = (await res.json()) as {
         subscription?: HospitalSubscriptionState;
@@ -101,7 +119,7 @@ export function MySubscriptionView({
       if (!res.ok || !json.subscription) {
         await Swal.fire({
           title: "Upgrade Failed",
-          text: json.error ?? "Unable to unlock ICU Module.",
+          text: json.error ?? `Unable to unlock ${cfg.name}.`,
           icon: "error",
           confirmButtonColor: "#00685F",
         });
@@ -111,7 +129,7 @@ export function MySubscriptionView({
       setSub(json.subscription);
       await Swal.fire({
         title: "Payment Successful",
-        text: "Emergency & ICU Module is now unlocked across your hospital portal!",
+        text: `${cfg.name} is now unlocked across your hospital portal!`,
         icon: "success",
         confirmButtonColor: "#00685F",
       });
@@ -119,14 +137,21 @@ export function MySubscriptionView({
     } catch {
       await Swal.fire({
         title: "Network Error",
-        text: "Could not complete ICU Module payment. Please try again.",
+        text: `Could not complete ${cfg.name} payment. Please try again.`,
         icon: "error",
         confirmButtonColor: "#00685F",
       });
     } finally {
-      setBuyingIcu(false);
+      setBusyAddon(null);
     }
   }
+
+  const bedUpgradePrice = sub.planCode
+    ? getAddonPrice(sub.planCode, "BED_BOOKING")
+    : BED_BOOKING_ADDON_CONFIG.monthlyPrice;
+  const icuUpgradePrice = sub.planCode
+    ? getAddonPrice(sub.planCode, "ICU")
+    : ICU_ADDON_CONFIG.monthlyPrice;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -162,6 +187,9 @@ export function MySubscriptionView({
             <h2 className="mt-1 font-heading text-3xl font-bold text-[#0F172A]">
               {plan ? plan.name : "No Active Plan"}
             </h2>
+            <p className="mt-1 text-xs font-bold text-[#00685F]">
+              Billing Mode: {BILLING_MODE_LABEL[sub.billingMode]}
+            </p>
             {sub.paymentRef && (
               <p className="mt-0.5 font-mono text-[11px] text-[#475569]">
                 Ref: {sub.paymentRef}
@@ -229,7 +257,64 @@ export function MySubscriptionView({
         </div>
       </section>
 
-      {/* Emergency & ICU Module Add-on Card (ONLY shown if hospital configured ICU beds) */}
+      {/* Bed Booking Module Add-on Card (ONLY shown if hospital configured normal ward beds) */}
+      {sub.hospitalHasNormalBeds && (
+        <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <BedDouble className="size-5 text-[#00685F]" />
+              <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
+                {BED_BOOKING_ADDON_CONFIG.name}
+              </h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                  sub.hasBedBooking
+                    ? "bg-[#00685F] text-white"
+                    : "bg-amber-100 text-amber-900"
+                }`}
+              >
+                {sub.hasBedBooking ? "UNLOCKED" : "LOCKED"}
+              </span>
+            </div>
+            <p className="max-w-xl text-xs text-[#475569]">
+              {BED_BOOKING_ADDON_CONFIG.description}
+            </p>
+            {sub.hasBedBooking && sub.bedBookingPurchasedAt && (
+              <p className="font-mono text-[11px] text-[#00685F]">
+                Activated on {fmtDate(sub.bedBookingPurchasedAt)}
+              </p>
+            )}
+          </div>
+
+          {sub.hasBedBooking ? (
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-4 py-2 text-xs font-bold text-[#003732]">
+              <CheckCircle2 className="size-4 text-[#00685F]" />
+              Bed Booking Active
+            </div>
+          ) : sub.hasActivePlan ? (
+            <button
+              type="button"
+              disabled={busyAddon !== null}
+              onClick={() => void handleBuyAddon("BED_BOOKING")}
+              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
+            >
+              <CreditCard className="size-4" />
+              {busyAddon === "BED_BOOKING"
+                ? "Processing..."
+                : `Buy Bed Booking (+${formatSubscriptionPrice(bedUpgradePrice)})`}
+            </button>
+          ) : (
+            <Link
+              href="/receptionist/choose-plan"
+              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
+            >
+              Activate Plan First
+            </Link>
+          )}
+        </section>
+      )}
+
+      {/* Emergency & ICU Module Add-on Card (independent; ONLY shown if hospital configured ICU beds) */}
       {sub.hospitalHasIcuBeds && (
         <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
           <div className="space-y-1">
@@ -266,12 +351,12 @@ export function MySubscriptionView({
           ) : sub.hasActivePlan ? (
             <button
               type="button"
-              disabled={buyingIcu}
-              onClick={() => void handleBuyIcu()}
+              disabled={busyAddon !== null}
+              onClick={() => void handleBuyAddon("ICU")}
               className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
             >
               <CreditCard className="size-4" />
-              {buyingIcu
+              {busyAddon === "ICU"
                 ? "Processing..."
                 : `Buy Emergency & ICU (+${formatSubscriptionPrice(icuUpgradePrice)})`}
             </button>
