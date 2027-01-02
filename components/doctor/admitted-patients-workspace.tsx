@@ -20,6 +20,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ScheduleSurgeryDialog } from "@/components/ot/schedule-surgery-dialog";
 import type { AdmittedPatientItem } from "@/lib/services/doctor-admitted";
 import { formatWeightDisplay, hasAnyVitals } from "@/lib/vitals";
 
@@ -167,13 +168,16 @@ function formatRxStatus(
 function AdmittedPatientCard({
   item,
   hasIcu,
+  hasOt,
   onPrescriptionIssued,
 }: {
   item: AdmittedPatientItem;
   hasIcu: boolean;
+  hasOt: boolean;
   onPrescriptionIssued: (message: string) => Promise<void>;
 }): React.JSX.Element {
   const [composerOpen, setComposerOpen] = React.useState(false);
+  const [otDialogOpen, setOtDialogOpen] = React.useState(false);
   const [diagnosis, setDiagnosis] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [medicines, setMedicines] = React.useState<MedicineDraft[]>(() => [
@@ -432,6 +436,16 @@ function AdmittedPatientCard({
               </>
             )}
           </button>
+          {hasOt && (
+            <button
+              type="button"
+              onClick={() => setOtDialogOpen(true)}
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#7C3AED]/35 bg-[#F3E8FF] px-3.5 text-xs font-bold text-[#6D28D9] transition-colors hover:bg-[#E9D5FF]"
+            >
+              <Activity className="size-3.5" />
+              Schedule Surgery (OT)
+            </button>
+          )}
           <Link
             href={`/doctor/patients/${item.patient.id}`}
             className="inline-flex shrink-0 items-center justify-center rounded-full border border-[#C7DAFA] bg-[#DFE9FC] px-3.5 py-2 text-xs font-bold text-[#1D4ED8] transition-colors hover:bg-[#D0E0FC]"
@@ -928,6 +942,21 @@ function AdmittedPatientCard({
           </div>
         )}
       </div>
+
+      {hasOt && (
+        <ScheduleSurgeryDialog
+          open={otDialogOpen}
+          onOpenChange={setOtDialogOpen}
+          patientId={item.patient.id}
+          patientName={item.patient.name}
+          sourceBedBookingId={item.bookingId}
+          defaultProcedure={item.reason}
+          onSubmitted={async (msg) => {
+            setLocalSuccess(msg);
+            await onPrescriptionIssued(msg);
+          }}
+        />
+      )}
     </article>
   );
 }
@@ -935,12 +964,14 @@ function AdmittedPatientCard({
 export interface AdmittedPatientsWorkspaceProps {
   admittedPatients: AdmittedPatientItem[];
   hasIcu?: boolean;
+  hasOt?: boolean;
   onPrescriptionIssued: (message: string) => Promise<void>;
 }
 
 export function AdmittedPatientsWorkspace({
   admittedPatients,
   hasIcu = false,
+  hasOt = false,
   onPrescriptionIssued,
 }: AdmittedPatientsWorkspaceProps): React.JSX.Element {
   const [query, setQuery] = React.useState("");
@@ -1008,6 +1039,7 @@ export function AdmittedPatientsWorkspace({
               key={item.bookingId}
               item={item}
               hasIcu={hasIcu}
+              hasOt={hasOt}
               onPrescriptionIssued={onPrescriptionIssued}
             />
           ))}

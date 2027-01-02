@@ -29,6 +29,7 @@ async function BillSettingsContent(): Promise<React.JSX.Element> {
       initialSettings={settings}
       hasBedBooking={sub.hasBedBooking}
       hasIcu={sub.hasIcu}
+      hasOt={sub.hasOt}
     />
   );
 }

@@ -35,6 +35,9 @@ async function VerifiedPortalWrapper({
   const hasEmergencyIcuAccess =
     (user.role === "RECEPTIONIST" || user.role === "DOCTOR") &&
     Boolean(sub?.hasIcu);
+  const hasOtAccess =
+    (user.role === "RECEPTIONIST" || user.role === "DOCTOR") &&
+    Boolean(sub?.hasOt);
 
   return (
     <PortalShell
@@ -47,6 +50,7 @@ async function VerifiedPortalWrapper({
         hasActiveSubscription,
         hasBedBookingAccess,
         hasEmergencyIcuAccess,
+        hasOtAccess,
       }}
     >
       {children}

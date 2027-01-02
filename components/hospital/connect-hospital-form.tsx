@@ -140,6 +140,12 @@ export function ConnectHospitalForm(): React.JSX.Element {
     INITIAL_BED_CATEGORIES
   );
 
+  // Optional Operation Theater (OT) rooms
+  const [otRoomCount, setOtRoomCount] = React.useState("0");
+  const [otBaseRate, setOtBaseRate] = React.useState("15000");
+  const [otSterilizationMinutes, setOtSterilizationMinutes] =
+    React.useState("30");
+
   // Submission state
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -294,6 +300,12 @@ export function ConnectHospitalForm(): React.JSX.Element {
           totalCount: Math.max(0, Number(b.totalCount) || 0),
           pricePerDay: Math.max(0, Number(b.pricePerDay) || 0),
         })),
+        otRoomCount: Math.max(0, Number(otRoomCount) || 0),
+        otBaseRate: Math.max(0, Number(otBaseRate) || 0),
+        otSterilizationMinutes: Math.max(
+          10,
+          Math.min(240, Number(otSterilizationMinutes) || 30)
+        ),
       };
 
       const formData = new FormData();
@@ -981,6 +993,83 @@ export function ConnectHospitalForm(): React.JSX.Element {
               </div>
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      {/* Section 5: Optional Operation Theater (OT) Rooms */}
+      <Card className="rounded-2xl border border-surface-border bg-surface py-6 ring-0">
+        <CardHeader className="px-6 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base font-semibold text-copy-primary">
+                5. Operation Theater (OT) Rooms (Optional)
+              </CardTitle>
+              <CardDescription className="text-xs text-copy-muted">
+                Leave OT Rooms at 0 if your clinic/hospital does not perform
+                surgeries. Hospitals with OT rooms (&gt; 0) can unlock the
+                automated Operation Theater module in Subscription.
+              </CardDescription>
+            </div>
+            <span className="rounded-xl border border-brand/30 bg-accent-dim px-3 py-1 font-mono text-xs font-semibold text-brand">
+              OT Rooms: {Math.max(0, Number(otRoomCount) || 0)}
+            </span>
+          </div>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-3 px-6 sm:grid-cols-3">
+          <div>
+            <label
+              htmlFor="ot-room-count"
+              className="mb-1 block text-xs font-medium text-copy-secondary"
+            >
+              No. of OT Rooms
+            </label>
+            <Input
+              id="ot-room-count"
+              type="number"
+              min={0}
+              max={50}
+              step={1}
+              value={otRoomCount}
+              onChange={(e) => setOtRoomCount(e.target.value)}
+              className="h-9 rounded-lg border-surface-border bg-surface font-mono text-xs text-copy-primary"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="ot-base-rate"
+              className="mb-1 block text-xs font-medium text-copy-secondary"
+            >
+              Default OT Charge (₹ / procedure)
+            </label>
+            <Input
+              id="ot-base-rate"
+              type="number"
+              min={0}
+              max={5000000}
+              step={100}
+              value={otBaseRate}
+              onChange={(e) => setOtBaseRate(e.target.value)}
+              className="h-9 rounded-lg border-surface-border bg-surface font-mono text-xs text-copy-primary"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="ot-sterilization"
+              className="mb-1 block text-xs font-medium text-copy-secondary"
+            >
+              Sterilization Buffer (minutes)
+            </label>
+            <Input
+              id="ot-sterilization"
+              type="number"
+              min={10}
+              max={240}
+              step={5}
+              value={otSterilizationMinutes}
+              onChange={(e) => setOtSterilizationMinutes(e.target.value)}
+              className="h-9 rounded-lg border-surface-border bg-surface font-mono text-xs text-copy-primary"
+            />
+          </div>
         </CardContent>
       </Card>
 

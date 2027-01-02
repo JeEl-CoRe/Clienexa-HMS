@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 import {
+  Activity,
   BedDouble,
   Calendar,
   CheckCircle2,
@@ -19,6 +20,7 @@ import {
   getAddonPrice,
   ICU_ADDON_CONFIG,
   LOCKED_CORE_MODULES,
+  OT_ADDON_CONFIG,
   SUBSCRIPTION_ADDON_MAP,
   SUBSCRIPTION_PLANS,
   type SubscriptionAddonCode,
@@ -152,6 +154,9 @@ export function MySubscriptionView({
   const icuUpgradePrice = sub.planCode
     ? getAddonPrice(sub.planCode, "ICU")
     : ICU_ADDON_CONFIG.monthlyPrice;
+  const otUpgradePrice = sub.planCode
+    ? getAddonPrice(sub.planCode, "OT")
+    : OT_ADDON_CONFIG.monthlyPrice;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -359,6 +364,63 @@ export function MySubscriptionView({
               {busyAddon === "ICU"
                 ? "Processing..."
                 : `Buy Emergency & ICU (+${formatSubscriptionPrice(icuUpgradePrice)})`}
+            </button>
+          ) : (
+            <Link
+              href="/receptionist/choose-plan"
+              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
+            >
+              Activate Plan First
+            </Link>
+          )}
+        </section>
+      )}
+
+      {/* Operation Theater (OT) Module Add-on Card (independent; ONLY shown if hospital configured OT rooms) */}
+      {sub.hospitalHasOtRooms && (
+        <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Activity className="size-5 text-[#00685F]" />
+              <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
+                {OT_ADDON_CONFIG.name}
+              </h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                  sub.hasOt
+                    ? "bg-[#00685F] text-white"
+                    : "bg-amber-100 text-amber-900"
+                }`}
+              >
+                {sub.hasOt ? "UNLOCKED" : "LOCKED"}
+              </span>
+            </div>
+            <p className="max-w-xl text-xs text-[#475569]">
+              {OT_ADDON_CONFIG.description}
+            </p>
+            {sub.hasOt && sub.otPurchasedAt && (
+              <p className="font-mono text-[11px] text-[#00685F]">
+                Activated on {fmtDate(sub.otPurchasedAt)}
+              </p>
+            )}
+          </div>
+
+          {sub.hasOt ? (
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-4 py-2 text-xs font-bold text-[#003732]">
+              <CheckCircle2 className="size-4 text-[#00685F]" />
+              Operation Theater Active
+            </div>
+          ) : sub.hasActivePlan ? (
+            <button
+              type="button"
+              disabled={busyAddon !== null}
+              onClick={() => void handleBuyAddon("OT")}
+              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
+            >
+              <CreditCard className="size-4" />
+              {busyAddon === "OT"
+                ? "Processing..."
+                : `Buy Operation Theater (+${formatSubscriptionPrice(otUpgradePrice)})`}
             </button>
           ) : (
             <Link

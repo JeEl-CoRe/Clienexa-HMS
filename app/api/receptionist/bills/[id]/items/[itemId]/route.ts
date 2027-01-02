@@ -105,6 +105,16 @@ export async function PATCH(
           { status: 403 }
         );
       }
+      if (error.message === "OT_MODULE_LOCKED") {
+        return NextResponse.json(
+          {
+            code: "MODULE_LOCKED",
+            error:
+              "Operation Theater (OT) Module is locked on your current plan. Purchase OT from My Subscription to edit OT charges.",
+          },
+          { status: 403 }
+        );
+      }
       if (error.message === "OPD_BILLING_ONLY") {
         return NextResponse.json(
           {

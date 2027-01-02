@@ -50,12 +50,19 @@ export const createBillSchema = z
   .object({
     bedBookingId: z.string().trim().min(1).optional(),
     appointmentId: z.string().trim().min(1).optional(),
+    otBookingId: z.string().trim().min(1).optional(),
     notes: z.string().trim().max(600).optional().or(z.literal("")),
   })
-  .refine((d) => Boolean(d.bedBookingId) !== Boolean(d.appointmentId), {
-    message:
-      "Select a discharged patient or completed OPD consultation from Pending Bills.",
-  });
+  .refine(
+    (d) =>
+      [Boolean(d.bedBookingId), Boolean(d.appointmentId), Boolean(d.otBookingId)].filter(
+        Boolean
+      ).length === 1,
+    {
+      message:
+        "Select a discharged patient, completed OPD consultation, or completed OT surgery from Pending Bills.",
+    }
+  );
 
 export const updateBillSchema = z.object({
   discountType: z.enum(DISCOUNT_TYPES).optional(),

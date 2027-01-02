@@ -90,6 +90,27 @@ export const connectHospitalSchema = z
       .array(bedCategoryInputSchema)
       .min(0)
       .max(5, "Only the 5 standard bed categories are allowed"),
+    otRoomCount: z.coerce
+      .number()
+      .int("OT room count must be a whole number")
+      .min(0, "OT room count cannot be negative")
+      .max(50, "OT room count cannot exceed 50")
+      .optional()
+      .default(0),
+    otBaseRate: z.coerce
+      .number()
+      .int("OT rate must be a whole number")
+      .min(0, "OT rate cannot be negative")
+      .max(5000000, "OT rate exceeds maximum allowed")
+      .optional()
+      .default(15000),
+    otSterilizationMinutes: z.coerce
+      .number()
+      .int("Sterilization duration must be a whole number")
+      .min(10, "Minimum sterilization buffer is 10 minutes")
+      .max(240, "Maximum sterilization buffer is 240 minutes")
+      .optional()
+      .default(30),
   })
   .superRefine((data, ctx) => {
     const hasLat = data.latitude !== undefined;

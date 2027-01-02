@@ -33,6 +33,9 @@ function getModuleLockedErrorMessage(moduleCode: HospitalModuleCode): string {
   if (moduleCode === "ICU") {
     return "Emergency & ICU is unavailable for your hospital. Both ICU beds and the Emergency & ICU subscription module are required.";
   }
+  if (moduleCode === "OT") {
+    return "Operation Theater (OT) is unavailable for your hospital. Both OT rooms and the Operation Theater subscription module are required.";
+  }
   return "This module is not enabled on your hospital's current subscription plan.";
 }
 

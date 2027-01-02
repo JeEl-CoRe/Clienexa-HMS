@@ -25,12 +25,14 @@ interface BillSettingsWorkspaceProps {
   initialSettings: BillSettingsView;
   hasBedBooking?: boolean;
   hasIcu?: boolean;
+  hasOt?: boolean;
 }
 
 export function BillSettingsWorkspace({
   initialSettings,
   hasBedBooking = true,
   hasIcu = true,
+  hasOt = false,
 }: BillSettingsWorkspaceProps): React.JSX.Element {
   const hasAnyInpatientBeds = hasBedBooking || hasIcu;
   const [form, setForm] = React.useState<BillSettingsView>(() => ({
@@ -275,6 +277,7 @@ export function BillSettingsWorkspace({
       isLocked: true,
       bedBookingId: hasAnyInpatientBeds ? "sample" : null,
       appointmentId: hasAnyInpatientBeds ? null : "sample-apt",
+      otBookingId: null,
       admissionNumber: hasAnyInpatientBeds
         ? "BED-2026-SAMPLE"
         : "APT-2026-SAMPLE",
@@ -610,12 +613,18 @@ export function BillSettingsWorkspace({
                   ["defaultCosmeticRate", "Cosmetic Surgery"],
                 ] as const
               )
-                .filter(
-                  ([key]) =>
-                    hasAnyInpatientBeds ||
-                    key === "defaultConsultationFee" ||
-                    key === "defaultMedicinePrice"
-                )
+                .filter(([key]) => {
+                  if (key === "defaultOtRate" && !hasOt) return false;
+                  if (
+                    !hasAnyInpatientBeds &&
+                    key !== "defaultConsultationFee" &&
+                    key !== "defaultMedicinePrice" &&
+                    !(key === "defaultOtRate" && hasOt)
+                  ) {
+                    return false;
+                  }
+                  return true;
+                })
                 .map(([key, label]) => (
                 <div key={key} className="space-y-1">
                   <label className="text-[11px] font-bold text-[#475569]">
@@ -670,10 +679,12 @@ export function BillSettingsWorkspace({
               )
                 .filter(([key]) => {
                   if (key === "icuRoomGstRate" && !hasIcu) return false;
+                  if (key === "otGstRate" && !hasOt) return false;
                   if (
                     !hasAnyInpatientBeds &&
                     key !== "consultationGstRate" &&
-                    key !== "outpatientMedicineGstDefaultRate"
+                    key !== "outpatientMedicineGstDefaultRate" &&
+                    !(key === "otGstRate" && hasOt)
                   ) {
                     return false;
                   }

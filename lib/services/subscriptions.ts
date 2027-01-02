@@ -45,6 +45,7 @@ export interface HospitalSubscriptionState {
   basePrice: number;
   bedBookingAddonPrice: number;
   icuAddonPrice: number;
+  otAddonPrice: number;
   totalPrice: number;
   hasBedBookingAddon: boolean;
   hospitalHasNormalBeds: boolean;
@@ -53,6 +54,10 @@ export interface HospitalSubscriptionState {
   hasIcuAddon: boolean;
   hospitalHasIcuBeds: boolean;
   hasIcu: boolean;
+  hasOtAddon: boolean;
+  hospitalHasOtRooms: boolean;
+  hasOt: boolean;
+  otPurchasedAt: string | null;
   billingMode: HospitalBillingMode;
   enabledModules: HospitalModuleCode[];
   icuPurchasedAt: string | null;
@@ -66,6 +71,7 @@ interface RawHospitalEntitlementSnapshot {
   hospitalName: string;
   hospitalHasNormalBeds: boolean;
   hospitalHasIcuBeds: boolean;
+  hospitalHasOtRooms: boolean;
   latestSub: {
     id: string;
     planCode: SubscriptionPlanCode;
@@ -171,6 +177,10 @@ async function fetchRawHospitalEntitlementsUncached(
         distinct: ["wardType"],
         select: { wardType: true },
       },
+      otRooms: {
+        select: { id: true },
+        take: 1,
+      },
       subscriptions: {
         orderBy: [{ createdAt: "desc" }],
         take: 1,
@@ -212,6 +222,7 @@ async function fetchRawHospitalEntitlementsUncached(
     }
   }
   const hospitalHasIcuBeds = configuredTypes.has(BedType.ICU);
+  const hospitalHasOtRooms = (hospital?.otRooms.length ?? 0) > 0;
 
   const latest = hospital?.subscriptions[0] ?? null;
 
@@ -220,6 +231,7 @@ async function fetchRawHospitalEntitlementsUncached(
     hospitalName: hospital?.name ?? "Your Hospital",
     hospitalHasNormalBeds,
     hospitalHasIcuBeds,
+    hospitalHasOtRooms,
     latestSub: latest
       ? {
           id: latest.id,
@@ -267,6 +279,7 @@ function evaluateEntitlements(
     hospitalName,
     hospitalHasNormalBeds,
     hospitalHasIcuBeds,
+    hospitalHasOtRooms,
     latestSub,
   } = raw;
 
@@ -282,6 +295,7 @@ function evaluateEntitlements(
       basePrice: 0,
       bedBookingAddonPrice: 0,
       icuAddonPrice: 0,
+      otAddonPrice: 0,
       totalPrice: 0,
       hasBedBookingAddon: false,
       hospitalHasNormalBeds,
@@ -290,6 +304,10 @@ function evaluateEntitlements(
       hasIcuAddon: false,
       hospitalHasIcuBeds,
       hasIcu: false,
+      hasOtAddon: false,
+      hospitalHasOtRooms,
+      hasOt: false,
+      otPurchasedAt: null,
       billingMode: "OPD_ONLY",
       enabledModules: [],
       icuPurchasedAt: null,
@@ -320,13 +338,20 @@ function evaluateEntitlements(
     latestSub.addons.find(
       (addon) => addon.addonCode === SubscriptionAddonCode.ICU
     ) ?? null;
+  const otAddon =
+    latestSub.addons.find(
+      (addon) => addon.addonCode === SubscriptionAddonCode.OT
+    ) ?? null;
 
-  // Dual Gate per module: BOTH active paid add-on AND matching bed types configured on hospital
+  // Dual Gate per module: BOTH active paid add-on AND matching infrastructure configured on hospital
   const hasBedBookingAddon = hasActivePlan && Boolean(bedAddon);
   const hasBedBooking = hasBedBookingAddon && hospitalHasNormalBeds;
 
   const hasIcuAddon = hasActivePlan && Boolean(icuAddon);
   const hasIcu = hasIcuAddon && hospitalHasIcuBeds;
+
+  const hasOtAddon = hasActivePlan && Boolean(otAddon);
+  const hasOt = hasOtAddon && hospitalHasOtRooms;
 
   const enabledModules: HospitalModuleCode[] = [];
   if (hasBedBooking) {
@@ -334,6 +359,9 @@ function evaluateEntitlements(
   }
   if (hasIcu) {
     enabledModules.push(SubscriptionAddonCode.ICU);
+  }
+  if (hasOt) {
+    enabledModules.push(SubscriptionAddonCode.OT);
   }
 
   const billingMode = resolveBillingMode(hasBedBooking, hasIcu);
@@ -349,6 +377,7 @@ function evaluateEntitlements(
     basePrice: latestSub.basePrice,
     bedBookingAddonPrice: bedAddon?.price ?? 0,
     icuAddonPrice: icuAddon?.price ?? 0,
+    otAddonPrice: otAddon?.price ?? 0,
     totalPrice: latestSub.totalPrice,
     hasBedBookingAddon,
     hospitalHasNormalBeds,
@@ -357,6 +386,10 @@ function evaluateEntitlements(
     hasIcuAddon,
     hospitalHasIcuBeds,
     hasIcu,
+    hasOtAddon,
+    hospitalHasOtRooms,
+    hasOt,
+    otPurchasedAt: otAddon ? otAddon.purchasedAt : null,
     billingMode,
     enabledModules,
     icuPurchasedAt: icuAddon ? icuAddon.purchasedAt : null,
@@ -400,23 +433,34 @@ export async function hospitalHasIcuAccess(
   return hospitalHasModule(hospitalId, SubscriptionAddonCode.ICU);
 }
 
+export async function hospitalHasOtAccess(
+  hospitalId: string | null | undefined
+): Promise<boolean> {
+  return hospitalHasModule(hospitalId, SubscriptionAddonCode.OT);
+}
+
 export async function activateSubscriptionPlan(params: {
   hospitalId: string;
   userId: string;
   planCode: SubscriptionPlanCode;
   includeBedBooking?: boolean;
   includeIcu?: boolean;
+  includeOt?: boolean;
 }): Promise<HospitalSubscriptionState> {
   const includeBedBooking = Boolean(params.includeBedBooking);
   const includeIcu = Boolean(params.includeIcu);
+  const includeOt = Boolean(params.includeOt);
 
-  if (includeBedBooking || includeIcu) {
+  if (includeBedBooking || includeIcu || includeOt) {
     const raw = await fetchRawHospitalEntitlementsUncached(params.hospitalId);
     if (includeBedBooking && !raw.hospitalHasNormalBeds) {
       throw new Error("HOSPITAL_NO_NORMAL_BEDS");
     }
     if (includeIcu && !raw.hospitalHasIcuBeds) {
       throw new Error("HOSPITAL_NO_ICU_BEDS");
+    }
+    if (includeOt && !raw.hospitalHasOtRooms) {
+      throw new Error("HOSPITAL_NO_OT_ROOMS");
     }
   }
 
@@ -430,9 +474,13 @@ export async function activateSubscriptionPlan(params: {
   const icuPrice = includeIcu
     ? getAddonPrice(params.planCode, SubscriptionAddonCode.ICU)
     : 0;
+  const otPrice = includeOt
+    ? getAddonPrice(params.planCode, SubscriptionAddonCode.OT)
+    : 0;
   const totalPrice = calculatePlanTotal(params.planCode, {
     includeBedBooking,
     includeIcu,
+    includeOt,
   });
   const paymentRef = `DEMO-${params.planCode}-${randomBytes(3)
     .toString("hex")
@@ -457,6 +505,14 @@ export async function activateSubscriptionPlan(params: {
     addonsToCreate.push({
       addonCode: SubscriptionAddonCode.ICU,
       price: icuPrice,
+      isActive: true,
+      purchasedAt: now,
+    });
+  }
+  if (includeOt) {
+    addonsToCreate.push({
+      addonCode: SubscriptionAddonCode.OT,
+      price: otPrice,
       isActive: true,
       purchasedAt: now,
     });
@@ -508,9 +564,11 @@ export async function activateSubscriptionPlan(params: {
           planCode: params.planCode,
           includeBedBooking,
           includeIcu,
+          includeOt,
           basePrice,
           bedBookingPrice,
           icuPrice,
+          otPrice,
           totalPrice,
           expiresAt: expiresAt.toISOString(),
           paymentRef,
@@ -555,6 +613,13 @@ export async function purchaseSubscriptionAddon(params: {
     if (current.hasIcuAddon) {
       throw new Error("ICU_ALREADY_ACTIVE");
     }
+  } else if (params.addonCode === SubscriptionAddonCode.OT) {
+    if (!current.hospitalHasOtRooms) {
+      throw new Error("HOSPITAL_NO_OT_ROOMS");
+    }
+    if (current.hasOtAddon) {
+      throw new Error("ADDON_ALREADY_ACTIVE");
+    }
   }
 
   const addonPrice = getAddonPrice(current.planCode, params.addonCode);
@@ -595,7 +660,9 @@ export async function purchaseSubscriptionAddon(params: {
         action:
           params.addonCode === SubscriptionAddonCode.ICU
             ? "SUBSCRIPTION_ICU_PURCHASED"
-            : "SUBSCRIPTION_BED_BOOKING_PURCHASED",
+            : params.addonCode === SubscriptionAddonCode.OT
+              ? "SUBSCRIPTION_OT_PURCHASED"
+              : "SUBSCRIPTION_BED_BOOKING_PURCHASED",
         entityType: "Subscription",
         entityId: current.subscriptionId!,
         metadata: {

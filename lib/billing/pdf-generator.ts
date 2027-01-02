@@ -227,25 +227,33 @@ export async function generateBillPdfBytes(bill: BillDetailView): Promise<Uint8A
     ["Doctor", bill.doctorName ?? "-"],
   ];
   const rightRows: Array<[string, string]> =
-    bill.billKind === "OPD"
+    bill.billKind === "OT"
       ? [
           ["Bill No.", bill.billNumber],
           ["Bill Date", fmtDate(bill.paidAt ?? bill.createdAt, true)],
-          ["Visit No.", bill.admissionNumber ?? "-"],
-          ["Visit Date", fmtDate(bill.admissionDate, true)],
-          ["Care Type", bill.bedLabel ?? "OPD Consultation"],
+          ["OT Ref No.", bill.admissionNumber ?? "-"],
+          ["Surgery Date", fmtDate(bill.admissionDate, true)],
+          ["Care Type", bill.bedLabel ?? "Operation Theater"],
         ]
-      : [
-          ["Bill No.", bill.billNumber],
-          ["Bill Date", fmtDate(bill.paidAt ?? bill.createdAt, true)],
-          ["Admission No.", bill.admissionNumber ?? "-"],
-          ["Admission Date", fmtDate(bill.admissionDate, true)],
-          [
-            "Discharge Date",
-            bill.dischargeDate ? fmtDate(bill.dischargeDate, true) : "-",
-          ],
-          ["Bed No.", bill.bedLabel ?? "-"],
-        ];
+      : bill.billKind === "OPD"
+        ? [
+            ["Bill No.", bill.billNumber],
+            ["Bill Date", fmtDate(bill.paidAt ?? bill.createdAt, true)],
+            ["Visit No.", bill.admissionNumber ?? "-"],
+            ["Visit Date", fmtDate(bill.admissionDate, true)],
+            ["Care Type", bill.bedLabel ?? "OPD Consultation"],
+          ]
+        : [
+            ["Bill No.", bill.billNumber],
+            ["Bill Date", fmtDate(bill.paidAt ?? bill.createdAt, true)],
+            ["Admission No.", bill.admissionNumber ?? "-"],
+            ["Admission Date", fmtDate(bill.admissionDate, true)],
+            [
+              "Discharge Date",
+              bill.dischargeDate ? fmtDate(bill.dischargeDate, true) : "-",
+            ],
+            ["Bed No.", bill.bedLabel ?? "-"],
+          ];
 
   const colMid = MARGIN + CONTENT_WIDTH / 2;
   const infoStartY = y;

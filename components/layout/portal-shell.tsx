@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Activity,
   BedDouble,
   Building2,
   Calendar,
@@ -40,6 +41,7 @@ export interface PortalShellUser {
   hasActiveSubscription?: boolean;
   hasBedBookingAccess?: boolean;
   hasEmergencyIcuAccess?: boolean;
+  hasOtAccess?: boolean;
 }
 
 interface PortalShellProps {
@@ -63,6 +65,7 @@ const ICON_MAP: Record<PortalNavIcon, React.ComponentType<{ className?: string }
   "layout-dashboard": LayoutDashboard,
   "bed-double": BedDouble,
   "heart-pulse": HeartPulse,
+  activity: Activity,
   "user-round": UserRound,
 };
 
@@ -84,6 +87,9 @@ export function PortalShell({
       return false;
     }
     if (item.requiresEmergencyIcu && !user.hasEmergencyIcuAccess) {
+      return false;
+    }
+    if (item.requiresOt && !user.hasOtAccess) {
       return false;
     }
     return true;
