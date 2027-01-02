@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Compass,
   FileText,
+  HeartPulse,
   History,
   LayoutDashboard,
   Menu,
@@ -36,6 +37,9 @@ export interface PortalShellUser {
   email: string;
   role: AppRole;
   hospitalName: string | null;
+  hasActiveSubscription?: boolean;
+  hasBedBookingAccess?: boolean;
+  hasEmergencyIcuAccess?: boolean;
 }
 
 interface PortalShellProps {
@@ -58,6 +62,7 @@ const ICON_MAP: Record<PortalNavIcon, React.ComponentType<{ className?: string }
   "check-circle": CheckCircle2,
   "layout-dashboard": LayoutDashboard,
   "bed-double": BedDouble,
+  "heart-pulse": HeartPulse,
   "user-round": UserRound,
 };
 
@@ -68,14 +73,37 @@ export function PortalShell({
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
-  const navItems = PORTAL_NAV_BY_ROLE[user.role];
-  const rootHref = `/${user.role.toLowerCase()}`;
+  const isUnpaidReceptionist =
+    user.role === "RECEPTIONIST" && user.hasActiveSubscription === false;
+
+  const navItems = PORTAL_NAV_BY_ROLE[user.role].filter((item) => {
+    if (isUnpaidReceptionist) {
+      return item.href === "/receptionist/subscription";
+    }
+    if (item.requiresBedBooking && !user.hasBedBookingAccess) {
+      return false;
+    }
+    if (item.requiresEmergencyIcu && !user.hasEmergencyIcuAccess) {
+      return false;
+    }
+    return true;
+  });
+  const rootHref = isUnpaidReceptionist
+    ? "/receptionist/choose-plan"
+    : `/${user.role.toLowerCase()}`;
 
   function isRouteActive(href: string): boolean {
     if (
       href === "/receptionist/billing" &&
       (pathname === "/receptionist/bill-settings" ||
         pathname.startsWith("/receptionist/bill-settings/"))
+    ) {
+      return true;
+    }
+    if (
+      href === "/receptionist/bed-booking" &&
+      (pathname === "/receptionist/beds" ||
+        pathname.startsWith("/receptionist/beds/"))
     ) {
       return true;
     }

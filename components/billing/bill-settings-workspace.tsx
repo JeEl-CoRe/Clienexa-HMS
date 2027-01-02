@@ -17,19 +17,26 @@ import {
   computeBillTotals,
   computeLineAmounts,
 } from "@/lib/billing/calculations";
+import { normalizeExistingPhone, sanitizePhoneInput } from "@/lib/phone";
 import type { BillSettingsView } from "@/lib/services/bill-settings";
 import type { BillDetailView } from "@/lib/services/billing";
 
 interface BillSettingsWorkspaceProps {
   initialSettings: BillSettingsView;
+  hasBedBooking?: boolean;
   hasIcu?: boolean;
 }
 
 export function BillSettingsWorkspace({
   initialSettings,
+  hasBedBooking = true,
   hasIcu = true,
 }: BillSettingsWorkspaceProps): React.JSX.Element {
-  const [form, setForm] = React.useState<BillSettingsView>(initialSettings);
+  const hasAnyInpatientBeds = hasBedBooking || hasIcu;
+  const [form, setForm] = React.useState<BillSettingsView>(() => ({
+    ...initialSettings,
+    phone: normalizeExistingPhone(initialSettings.phone),
+  }));
   const [saving, setSaving] = React.useState(false);
   const [uploadingKind, setUploadingKind] = React.useState<
     "logo" | "signature" | null
@@ -263,13 +270,19 @@ export function BillSettingsWorkspace({
     return {
       id: "preview",
       billNumber: `${(form.billPrefix || "INV").toUpperCase()}-2026-0001`,
+      billKind: hasAnyInpatientBeds ? "IPD" : "OPD",
       status: "PAID",
       isLocked: true,
-      bedBookingId: "sample",
-      admissionNumber: "BED-2026-SAMPLE",
+      bedBookingId: hasAnyInpatientBeds ? "sample" : null,
+      appointmentId: hasAnyInpatientBeds ? null : "sample-apt",
+      admissionNumber: hasAnyInpatientBeds
+        ? "BED-2026-SAMPLE"
+        : "APT-2026-SAMPLE",
       admissionDate: nowIso,
       dischargeDate: nowIso,
-      bedLabel: "P-301 (Private Suites)",
+      bedLabel: hasAnyInpatientBeds
+        ? "P-301 (Private Suites)"
+        : "OPD Consultation",
       doctorName: "Dr. Meera Shah",
       ...totals,
       pharmacyPaid: pharmacyTotal,
@@ -328,7 +341,7 @@ export function BillSettingsWorkspace({
       items,
       payments,
     };
-  }, [form]);
+  }, [form, hasAnyInpatientBeds]);
 
   return (
     <div className="space-y-6">
@@ -469,9 +482,17 @@ export function BillSettingsWorkspace({
                   Phone *
                 </label>
                 <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  title="Enter a 10-digit contact number (numbers only)"
                   required
+                  placeholder="9876543210"
                   value={form.phone}
-                  onChange={(e) => setField("phone", e.target.value)}
+                  onChange={(e) =>
+                    setField("phone", sanitizePhoneInput(e.target.value))
+                  }
                   className="glass-input h-10 w-full px-3 font-mono text-xs"
                 />
               </div>
@@ -588,7 +609,14 @@ export function BillSettingsWorkspace({
                   ["defaultMedicinePrice", "Medicine Unit"],
                   ["defaultCosmeticRate", "Cosmetic Surgery"],
                 ] as const
-              ).map(([key, label]) => (
+              )
+                .filter(
+                  ([key]) =>
+                    hasAnyInpatientBeds ||
+                    key === "defaultConsultationFee" ||
+                    key === "defaultMedicinePrice"
+                )
+                .map(([key, label]) => (
                 <div key={key} className="space-y-1">
                   <label className="text-[11px] font-bold text-[#475569]">
                     {label}
@@ -611,20 +639,22 @@ export function BillSettingsWorkspace({
               GST Rates (%) — Saved Per Bill
             </h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-[#475569]">
-                  Room Threshold (₹/day)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.roomGstThreshold}
-                  onChange={(e) =>
-                    setField("roomGstThreshold", Number(e.target.value))
-                  }
-                  className="glass-input h-9 w-full px-3 font-mono text-xs"
-                />
-              </div>
+              {hasAnyInpatientBeds && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-[#475569]">
+                    Room Threshold (₹/day)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={form.roomGstThreshold}
+                    onChange={(e) =>
+                      setField("roomGstThreshold", Number(e.target.value))
+                    }
+                    className="glass-input h-9 w-full px-3 font-mono text-xs"
+                  />
+                </div>
+              )}
               {(
                 [
                   ["consultationGstRate", "Consultation %"],
@@ -638,7 +668,17 @@ export function BillSettingsWorkspace({
                   ["cosmeticGstRate", "Cosmetic Surgery %"],
                 ] as const
               )
-                .filter(([key]) => hasIcu || key !== "icuRoomGstRate")
+                .filter(([key]) => {
+                  if (key === "icuRoomGstRate" && !hasIcu) return false;
+                  if (
+                    !hasAnyInpatientBeds &&
+                    key !== "consultationGstRate" &&
+                    key !== "outpatientMedicineGstDefaultRate"
+                  ) {
+                    return false;
+                  }
+                  return true;
+                })
                 .map(([key, label]) => (
                 <div key={key} className="space-y-1">
                   <label className="text-[11px] font-bold text-[#475569]">

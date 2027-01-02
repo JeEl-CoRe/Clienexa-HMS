@@ -24,7 +24,13 @@ async function BillSettingsContent(): Promise<React.JSX.Element> {
   }
 
   const settings = await getHospitalBillSettings(user.hospitalId);
-  return <BillSettingsWorkspace initialSettings={settings} hasIcu={sub.hasIcu} />;
+  return (
+    <BillSettingsWorkspace
+      initialSettings={settings}
+      hasBedBooking={sub.hasBedBooking}
+      hasIcu={sub.hasIcu}
+    />
+  );
 }
 
 export default function ReceptionistBillSettingsPage(): React.JSX.Element {

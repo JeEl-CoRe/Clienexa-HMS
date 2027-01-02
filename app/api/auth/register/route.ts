@@ -180,10 +180,16 @@ export async function POST(request: Request): Promise<NextResponse> {
       if (!profile?.isComplete) {
         redirectTo = "/patient/profile?setup=1";
       }
-    } else if (role === "RECEPTIONIST" && createdUser.hospitalId) {
+    } else if (
+      (role === "RECEPTIONIST" || role === "DOCTOR" || role === "PHARMACY") &&
+      createdUser.hospitalId
+    ) {
       const sub = await getHospitalSubscriptionState(createdUser.hospitalId);
       if (!sub.hasActivePlan) {
-        redirectTo = "/receptionist/choose-plan";
+        redirectTo =
+          role === "RECEPTIONIST"
+            ? "/receptionist/choose-plan"
+            : "/subscription-required";
       }
     }
 

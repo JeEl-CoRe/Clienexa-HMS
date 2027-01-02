@@ -6,6 +6,7 @@ import { activateSubscriptionPlan } from "@/lib/services/subscriptions";
 
 const activateSchema = z.object({
   planCode: z.enum(["MONTHLY", "YEARLY"]),
+  includeBedBooking: z.boolean().default(false),
   includeIcu: z.boolean().default(false),
 });
 
@@ -17,7 +18,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const guard = await requireApiRole(["RECEPTIONIST"]);
+  const guard = await requireApiRole(["RECEPTIONIST"], {
+    allowWithoutActiveSubscription: true,
+  });
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {
@@ -47,10 +50,31 @@ export async function POST(request: Request): Promise<NextResponse> {
       hospitalId: guard.user.hospitalId,
       userId: guard.user.id,
       planCode: parsed.data.planCode,
+      includeBedBooking: parsed.data.includeBedBooking,
       includeIcu: parsed.data.includeIcu,
     });
     return NextResponse.json({ subscription }, { status: 200 });
   } catch (error: unknown) {
+    if (error instanceof Error) {
+      if (error.message === "HOSPITAL_NO_NORMAL_BEDS") {
+        return NextResponse.json(
+          {
+            error:
+              "Your hospital was connected without inpatient ward beds (General, Semi-Private, or Private). Bed Booking requires normal ward beds configured on your hospital.",
+          },
+          { status: 400 }
+        );
+      }
+      if (error.message === "HOSPITAL_NO_ICU_BEDS") {
+        return NextResponse.json(
+          {
+            error:
+              "Your hospital was connected without ICU beds. Emergency & ICU features require ICU beds configured on your hospital.",
+          },
+          { status: 400 }
+        );
+      }
+    }
     console.error("Activate subscription error:", error);
     return NextResponse.json(
       { error: "Unable to activate subscription plan right now." },

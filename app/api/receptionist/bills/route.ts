@@ -5,6 +5,7 @@ import {
   createOrOpenHospitalBill,
   getReceptionistBillingDashboard,
 } from "@/lib/services/billing";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { createBillSchema } from "@/lib/validators/billing";
 
 export async function GET(): Promise<NextResponse> {
@@ -18,8 +19,19 @@ export async function GET(): Promise<NextResponse> {
     );
   }
 
-  const dashboard = await getReceptionistBillingDashboard(guard.user.hospitalId);
-  return NextResponse.json(dashboard, { status: 200 });
+  const [dashboard, sub] = await Promise.all([
+    getReceptionistBillingDashboard(guard.user.hospitalId),
+    getHospitalSubscriptionState(guard.user.hospitalId),
+  ]);
+  return NextResponse.json(
+    {
+      ...dashboard,
+      billingMode: sub.billingMode,
+      hasBedBooking: sub.hasBedBooking,
+      hasIcu: sub.hasIcu,
+    },
+    { status: 200 }
+  );
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -60,6 +72,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       hospitalId: guard.user.hospitalId,
       actorUserId: guard.user.id,
       bedBookingId: parsed.data.bedBookingId,
+      appointmentId: parsed.data.appointmentId,
       notes: parsed.data.notes,
     });
     return NextResponse.json({ bill }, { status: 201 });
@@ -78,6 +91,44 @@ export async function POST(request: Request): Promise<NextResponse> {
               "Only discharged patients can be billed. Discharge the patient in Bed Booking first.",
           },
           { status: 400 }
+        );
+      }
+      if (error.message === "APPOINTMENT_NOT_COMPLETED") {
+        return NextResponse.json(
+          {
+            error:
+              "Only completed OPD consultations can be billed.",
+          },
+          { status: 400 }
+        );
+      }
+      if (error.message === "OPD_BILL_NOT_ALLOWED_FOR_IPD_HOSPITAL") {
+        return NextResponse.json(
+          {
+            error:
+              "Hospitals with Bed Booking enabled bill discharged inpatient stays.",
+          },
+          { status: 403 }
+        );
+      }
+      if (error.message === "ICU_MODULE_LOCKED") {
+        return NextResponse.json(
+          {
+            code: "MODULE_LOCKED",
+            error:
+              "Emergency & ICU Module is locked on your hospital's current plan.",
+          },
+          { status: 403 }
+        );
+      }
+      if (error.message === "BED_BOOKING_MODULE_LOCKED") {
+        return NextResponse.json(
+          {
+            code: "MODULE_LOCKED",
+            error:
+              "Bed Booking Module is locked on your hospital's current plan.",
+          },
+          { status: 403 }
         );
       }
     }

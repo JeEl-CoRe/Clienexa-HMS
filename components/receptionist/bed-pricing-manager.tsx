@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  ArrowLeft,
   BedDouble,
   Building2,
   Check,
@@ -293,6 +295,23 @@ export function BedPricingManager({
         lastSyncedAt={lastSyncedAt}
         onSyncNow={syncNow}
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="editorial-heading">Bed Pricing &amp; Capacity</h1>
+          <p className="text-sm text-[#475569]">
+            Update per-day bed prices, ward labels, and capacity across all
+            hospital bed categories.
+          </p>
+        </div>
+        <Link
+          href="/receptionist/bed-booking"
+          className="glass-btn-secondary h-9 px-4 text-xs"
+        >
+          <ArrowLeft className="size-3.5" />
+          Back to Bed Booking
+        </Link>
+      </div>
 
       {error && (
         <div

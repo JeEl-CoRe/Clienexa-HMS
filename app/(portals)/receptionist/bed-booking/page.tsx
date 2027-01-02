@@ -6,7 +6,9 @@ import { getHospitalBedBookingDashboard } from "@/lib/services/bed-bookings";
 import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 async function ReceptionistBedBookingContent(): Promise<React.JSX.Element> {
-  const user = await requireRole("RECEPTIONIST");
+  const user = await requireRole("RECEPTIONIST", {
+    requiredModule: "BED_BOOKING",
+  });
 
   if (!user.hospitalId) {
     return (
@@ -41,7 +43,6 @@ async function ReceptionistBedBookingContent(): Promise<React.JSX.Element> {
 
   return (
     <BedBookingWorkspace
-      mode="RECEPTIONIST"
       hospitalName={user.hospitalName ?? "Your Hospital"}
       initialData={initialData}
       hasIcu={sub.hasIcu}

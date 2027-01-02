@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
-import { createEmergencyBedBooking } from "@/lib/services/bed-bookings";
-import { hospitalHasIcuAccess } from "@/lib/services/subscriptions";
-import { createEmergencyBedBookingSchema } from "@/lib/validators/bed-booking";
+import { createDirectIcuBooking } from "@/lib/services/bed-bookings";
+import { createDirectIcuBookingSchema } from "@/lib/validators/bed-booking";
 
 export async function POST(request: Request): Promise<NextResponse> {
   if (!verifySameOrigin(request)) {
@@ -13,12 +12,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const guard = await requireApiRole(["DOCTOR"]);
+  // Enforces active subscription (402) + Dual Gate ICU entitlement (403)
+  const guard = await requireApiRole(["RECEPTIONIST"], {
+    requiredModule: "ICU",
+  });
   if (!guard.ok) return guard.response;
 
-  if (!guard.user.hospitalId || !guard.user.doctorProfileId) {
+  if (!guard.user.hospitalId) {
     return NextResponse.json(
-      { error: "Doctor account is not linked to a connected hospital." },
+      { error: "Receptionist account is not linked to a connected hospital." },
       { status: 400 }
     );
   }
@@ -30,35 +32,21 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
   }
 
-  const parsed = createEmergencyBedBookingSchema.safeParse(body);
+  const parsed = createDirectIcuBookingSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       {
         error:
-          parsed.error.issues[0]?.message ?? "Invalid emergency booking input",
+          parsed.error.issues[0]?.message ?? "Invalid ICU admission details",
       },
       { status: 400 }
     );
   }
 
-  if (parsed.data.wardType === "ICU") {
-    const hasIcu = await hospitalHasIcuAccess(guard.user.hospitalId);
-    if (!hasIcu) {
-      return NextResponse.json(
-        {
-          error:
-            "ICU Module is locked on your hospital's current plan. Ask the Receptionist owner to add the ICU Module from My Subscription.",
-        },
-        { status: 403 }
-      );
-    }
-  }
-
   try {
-    const booking = await createEmergencyBedBooking({
+    const booking = await createDirectIcuBooking({
       hospitalId: guard.user.hospitalId,
-      doctorUserId: guard.user.id,
-      doctorProfileId: guard.user.doctorProfileId,
+      receptionistUserId: guard.user.id,
       input: parsed.data,
     });
     return NextResponse.json({ booking }, { status: 201 });
@@ -70,15 +58,21 @@ export async function POST(request: Request): Promise<NextResponse> {
           { status: 404 }
         );
       }
+      if (error.message === "DOCTOR_NOT_IN_HOSPITAL") {
+        return NextResponse.json(
+          { error: "Selected attending doctor does not belong to your hospital." },
+          { status: 400 }
+        );
+      }
       if (error.message === "BED_NOT_FOUND") {
         return NextResponse.json(
-          { error: "Selected bed does not belong to your hospital." },
+          { error: "Selected ICU bed does not belong to your hospital." },
           { status: 404 }
         );
       }
-      if (error.message === "BED_WARD_MISMATCH") {
+      if (error.message === "BED_NOT_ICU") {
         return NextResponse.json(
-          { error: "Selected bed does not match the chosen ward type." },
+          { error: "Only ICU beds can be booked from Emergency & ICU." },
           { status: 400 }
         );
       }
@@ -86,15 +80,15 @@ export async function POST(request: Request): Promise<NextResponse> {
         return NextResponse.json(
           {
             error:
-              "This bed is already occupied or booked. Select another available bed.",
+              "This ICU bed is already occupied or under maintenance. Select another available ICU bed.",
           },
           { status: 409 }
         );
       }
     }
-    console.error("Create emergency bed booking error:", error);
+    console.error("Create direct ICU booking error:", error);
     return NextResponse.json(
-      { error: "Unable to book emergency bed right now." },
+      { error: "Unable to book ICU bed right now." },
       { status: 500 }
     );
   }

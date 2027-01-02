@@ -15,6 +15,7 @@ export type PortalNavIcon =
   | "check-circle"
   | "layout-dashboard"
   | "bed-double"
+  | "heart-pulse"
   | "user-round";
 
 export interface PortalNavItem {
@@ -22,6 +23,8 @@ export interface PortalNavItem {
   href: string;
   icon: PortalNavIcon;
   description: string;
+  requiresBedBooking?: boolean;
+  requiresEmergencyIcu?: boolean;
 }
 
 export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
@@ -71,12 +74,6 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       icon: "users",
       description: "Full clinical history, reports, and past visits",
     },
-    {
-      label: "Emergency Bed",
-      href: "/doctor/emergency-beds",
-      icon: "bed-double",
-      description: "Immediate emergency and ICU bed booking & transfers",
-    },
   ],
   RECEPTIONIST: [
     {
@@ -95,13 +92,15 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       label: "Bed Booking",
       href: "/receptionist/bed-booking",
       icon: "bed-double",
-      description: "Routine admission bed booking, transfer, discharge & cancel",
+      description: "Routine admission bed booking, transfer, discharge, availability & pricing settings",
+      requiresBedBooking: true,
     },
     {
-      label: "Bed Pricing",
-      href: "/receptionist/beds",
-      icon: "building",
-      description: "Update per-day bed prices and ward capacity",
+      label: "Emergency & ICU",
+      href: "/receptionist/emergency-icu",
+      icon: "heart-pulse",
+      description: "Direct manual ICU admission, ICU transfers & live ICU bed availability",
+      requiresEmergencyIcu: true,
     },
     {
       label: "Billing",

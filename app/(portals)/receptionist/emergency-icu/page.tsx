@@ -1,18 +1,20 @@
 import * as React from "react";
-import { BedBookingWorkspace } from "@/components/bed-booking/bed-booking-workspace";
+import { EmergencyIcuWorkspace } from "@/components/bed-booking/emergency-icu-workspace";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth/guards";
 import { getHospitalBedBookingDashboard } from "@/lib/services/bed-bookings";
 import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
-async function DoctorEmergencyBedsContent(): Promise<React.JSX.Element> {
-  const user = await requireRole("DOCTOR");
+async function EmergencyIcuContent(): Promise<React.JSX.Element> {
+  // Dual Gate enforced centrally via requireRole:
+  // active plan + Emergency & ICU subscription add-on + ICU beds configured on hospital
+  const user = await requireRole("RECEPTIONIST", { requiredModule: "ICU" });
 
-  if (!user.hospitalId || !user.doctorProfileId) {
+  if (!user.hospitalId) {
     return (
       <Card className="rounded-2xl border border-surface-border bg-surface py-6 ring-0">
         <CardContent className="px-6 text-sm text-copy-muted">
-          No connected hospital doctor profile is linked to your account.
+          No connected hospital is linked to your receptionist account.
         </CardContent>
       </Card>
     );
@@ -23,38 +25,30 @@ async function DoctorEmergencyBedsContent(): Promise<React.JSX.Element> {
     getHospitalSubscriptionState(user.hospitalId),
   ]);
 
-  const beds = sub.hasIcu
-    ? rawData.beds
-    : rawData.beds.filter((b) => b.wardType !== "ICU");
+  const isEntitledWard = (wardType: string): boolean =>
+    wardType === "ICU" ? true : wardType !== "EMERGENCY" && sub.hasBedBooking;
 
   const initialData = {
     ...rawData,
-    beds,
-    summary: {
-      ...rawData.summary,
-      totalBeds: beds.length,
-      availableBeds: beds.filter((b) => b.status === "AVAILABLE").length,
-      occupiedBeds: beds.filter((b) => b.status === "OCCUPIED").length,
-      maintenanceBeds: beds.filter((b) => b.status === "MAINTENANCE").length,
-    },
+    beds: rawData.beds.filter((b) => isEntitledWard(b.wardType)),
+    bookings: rawData.bookings.filter((b) => isEntitledWard(b.bed.wardType)),
   };
 
   return (
-    <BedBookingWorkspace
-      mode="DOCTOR"
+    <EmergencyIcuWorkspace
       hospitalName={user.hospitalName ?? "Your Hospital"}
       initialData={initialData}
-      hasIcu={sub.hasIcu}
+      hasBedBooking={sub.hasBedBooking}
     />
   );
 }
 
-export default function DoctorEmergencyBedsPage(): React.JSX.Element {
+export default function ReceptionistEmergencyIcuPage(): React.JSX.Element {
   return (
     <React.Suspense
       fallback={<div className="glass-card h-64 animate-pulse" />}
     >
-      <DoctorEmergencyBedsContent />
+      <EmergencyIcuContent />
     </React.Suspense>
   );
 }

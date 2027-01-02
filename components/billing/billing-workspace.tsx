@@ -41,11 +41,14 @@ import type {
   BillSummaryRow,
   PendingBillPatientOption,
 } from "@/lib/services/billing";
+import type { HospitalBillingMode } from "@/lib/services/subscriptions";
 
 interface BillingWorkspaceProps {
   initialPending: PendingBillPatientOption[];
   initialPaidBills: BillSummaryRow[];
   initialSettings: BillSettingsView;
+  billingMode?: HospitalBillingMode;
+  hasBedBooking?: boolean;
   hasIcu?: boolean;
 }
 
@@ -59,9 +62,11 @@ export function BillingWorkspace({
   initialPending,
   initialPaidBills,
   initialSettings,
+  billingMode = "IPD_BED_AND_ICU",
+  hasBedBooking = true,
   hasIcu = true,
 }: BillingWorkspaceProps): React.JSX.Element {
-  void hasIcu;
+  const isOpdOnlyHospital = billingMode === "OPD_ONLY";
   const router = useRouter();
   const [pendingPatients, setPendingPatients] =
     React.useState<PendingBillPatientOption[]>(initialPending);
@@ -115,6 +120,18 @@ export function BillingWorkspace({
   const isPaid =
     selectedBill !== null &&
     (selectedBill.status === "PAID" || selectedBill.isLocked);
+  const isSelectedOpdBill =
+    selectedBill !== null && selectedBill.billKind === "OPD";
+  const showManualAddCharge = !isPaid && !isOpdOnlyHospital && !isSelectedOpdBill;
+
+  const allowedManualCategories = React.useMemo(
+    () =>
+      MANUAL_BILL_CATEGORIES.filter((c) => {
+        if (c.category === "BED" && !hasBedBooking && !hasIcu) return false;
+        return true;
+      }),
+    [hasBedBooking, hasIcu]
+  );
 
   const refreshDashboard = React.useCallback(async (): Promise<void> => {
     const res = await fetch("/api/receptionist/bills", { cache: "no-store" });
@@ -158,15 +175,21 @@ export function BillingWorkspace({
     setNewGstRate(String(gst));
   }
 
-  async function openPendingPatientBill(bedBookingId: string): Promise<void> {
+  async function openPendingPatientBill(
+    target: PendingBillPatientOption
+  ): Promise<void> {
     setError(null);
     setSuccessMsg(null);
     setLoadingBill(true);
     try {
+      const payload =
+        target.billKind === "OPD" && target.appointmentId
+          ? { appointmentId: target.appointmentId }
+          : { bedBookingId: target.bedBookingId };
       const res = await fetch("/api/receptionist/bills", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bedBookingId }),
+        body: JSON.stringify(payload),
       });
       const json = (await res.json()) as {
         bill?: BillDetailView;
@@ -478,10 +501,28 @@ export function BillingWorkspace({
         <div>
           <h1 className="editorial-heading">Billing</h1>
           <p className="text-sm text-[#475569]">
-            Discharged patients automatically appear in{" "}
-            <strong>Pending Bills</strong> with bed stay days, nursing, doctor
-            consultancy fees, and pharmacy dispatches. Paid bills move to{" "}
-            <strong>Recent Bills</strong>.
+            {billingMode === "OPD_ONLY" ? (
+              <>
+                Completed OPD consultations automatically appear in{" "}
+                <strong>Pending Bills</strong> with the doctor consultancy fee
+                due and dispensed medicines shown as{" "}
+                <strong>Paid (View Only)</strong>.
+              </>
+            ) : billingMode === "ICU_ONLY" ? (
+              <>
+                Completed OPD consultations and discharged ICU admissions appear
+                in <strong>Pending Bills</strong> with exact ICU admission
+                timestamps and read-only pharmacy payments.
+              </>
+            ) : (
+              <>
+                Discharged patients automatically appear in{" "}
+                <strong>Pending Bills</strong> with bed stay days
+                {hasIcu ? " (including timestamped ICU transfers)" : ""},
+                nursing, doctor consultancy fees, and pharmacy dispatches. Paid
+                bills move to <strong>Recent Bills</strong>.
+              </>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -541,22 +582,46 @@ export function BillingWorkspace({
             </h2>
             {pendingPatients.length === 0 ? (
               <p className="py-3 text-xs text-[#475569]">
-                No pending bills. When a patient is discharged in{" "}
-                <strong>Bed Booking</strong>, they automatically appear here for
-                billing.
+                {billingMode === "OPD_ONLY" ? (
+                  <>
+                    No pending bills. Completed consultations appear here
+                    automatically with consultancy fee due.
+                  </>
+                ) : (
+                  <>
+                    No pending bills. When a patient is discharged
+                    {hasBedBooking ? (
+                      <>
+                        {" "}
+                        in <strong>Bed Booking</strong>
+                      </>
+                    ) : null}
+                    {hasIcu ? (
+                      <>
+                        {hasBedBooking ? " or " : " in "}
+                        <strong>Emergency &amp; ICU</strong>
+                      </>
+                    ) : null}
+                    , they automatically appear here for billing.
+                  </>
+                )}
               </p>
             ) : (
               <div className="space-y-2">
                 {pendingPatients.map((adm) => {
+                  const key =
+                    adm.billKind === "OPD"
+                      ? `opd:${adm.appointmentId}`
+                      : `ipd:${adm.bedBookingId}`;
                   const isActive =
-                    selectedBill?.bedBookingId === adm.bedBookingId;
+                    adm.billKind === "OPD"
+                      ? selectedBill?.appointmentId === adm.appointmentId
+                      : selectedBill?.bedBookingId === adm.bedBookingId;
                   return (
                     <button
-                      key={adm.bedBookingId}
+                      key={key}
                       type="button"
-                      onClick={() =>
-                        void openPendingPatientBill(adm.bedBookingId)
-                      }
+                      onClick={() => void openPendingPatientBill(adm)}
                       className={`w-full rounded-2xl border p-3 text-left transition-all ${
                         isActive
                           ? "border-[#00685F] bg-[#E6F4F1]/90 shadow-sm"
@@ -567,18 +632,29 @@ export function BillingWorkspace({
                         <span className="truncate text-xs font-extrabold text-[#0F172A]">
                           {adm.patientName}
                         </span>
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-900">
-                          PENDING
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[9px] font-bold text-[#334155]">
+                            {adm.billKind === "OPD"
+                              ? "OPD"
+                              : adm.wardType === "ICU"
+                                ? "ICU"
+                                : "BED"}
+                          </span>
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-900">
+                            PENDING
+                          </span>
+                        </div>
                       </div>
                       <p className="mt-0.5 text-[11px] text-[#475569]">
-                        {adm.bedNumber} · {adm.wardLabel}
+                        {adm.billKind === "OPD"
+                          ? "OPD Consultation"
+                          : `${adm.bedNumber} · ${adm.wardLabel}`}
                         {adm.doctorName ? ` · ${adm.doctorName}` : ""}
                       </p>
                       <p className="mt-1 font-mono text-[10px] text-[#00685F]">
                         {adm.existingBillNumber ?? adm.bookingNumber}
                         {adm.actualDischargeDate
-                          ? ` · Discharged ${new Date(
+                          ? ` · ${adm.billKind === "OPD" ? "Visited" : "Discharged"} ${new Date(
                               adm.actualDischargeDate
                             ).toLocaleDateString("en-IN", {
                               day: "2-digit",
@@ -682,8 +758,11 @@ export function BillingWorkspace({
                       </span>
                     </p>
                     <p className="text-xs text-[#475569]">
-                      {selectedBill.bedLabel ?? "Inpatient"} · Doctor:{" "}
-                      {selectedBill.doctorName ?? "—"} · Admission:{" "}
+                      {selectedBill.billKind === "OPD"
+                        ? "OPD Consultation"
+                        : selectedBill.bedLabel ?? "Inpatient"}{" "}
+                      · Doctor: {selectedBill.doctorName ?? "—"} ·{" "}
+                      {selectedBill.billKind === "OPD" ? "Visit" : "Admission"}:{" "}
                       {selectedBill.admissionNumber ?? "—"}
                     </p>
                   </div>
@@ -783,6 +862,17 @@ export function BillingWorkspace({
                                   Paid at Pharmacy (View Only)
                                 </span>
                               )}
+                              {item.code === "ICU-01" && (
+                                <span className="rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2 py-0.5 font-mono text-[10px] font-bold text-[#881337]">
+                                  ICU Stay
+                                </span>
+                              )}
+                              {item.category === "DOCTOR_FEE" &&
+                                item.sourceRef?.startsWith("auto:opddoc:") && (
+                                  <span className="rounded-full border border-amber-400/60 bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                                    OPD Consultancy Due
+                                  </span>
+                                )}
                               {item.category === "DOCTOR_FEE" &&
                                 item.sourceRef?.startsWith("auto:doc:") && (
                                   <span className="rounded-full border border-[#00685F]/30 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003732]">
@@ -846,8 +936,8 @@ export function BillingWorkspace({
                   </table>
                 </div>
 
-                {/* Manual Add Charge Row */}
-                {!isPaid && (
+                {/* Manual Add Charge Row (Hidden for OPD-only clinics & OPD bills) */}
+                {showManualAddCharge && (
                   <form
                     onSubmit={handleAddItem}
                     className="grid grid-cols-1 gap-2 rounded-2xl border border-[#00685F]/20 bg-[#E6F4F1]/35 p-3 sm:grid-cols-12"
@@ -861,7 +951,7 @@ export function BillingWorkspace({
                       }
                       className="glass-input h-9 px-2 text-xs sm:col-span-3"
                     >
-                      {MANUAL_BILL_CATEGORIES.map((c) => (
+                      {allowedManualCategories.map((c) => (
                         <option key={c.category} value={c.category}>
                           {c.shortLabel}
                         </option>

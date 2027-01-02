@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BED_CATEGORIES, type BedCategoryType } from "@/lib/beds";
+import { sanitizePhoneInput } from "@/lib/phone";
 
 interface BedCategoryDraft {
   type: BedCategoryType;
@@ -94,15 +95,8 @@ const INITIAL_BED_CATEGORIES: BedCategoryDraft[] = [
     type: "ICU",
     label: BED_CATEGORIES[3].label,
     ward: BED_CATEGORIES[3].defaultWard,
-    totalCount: "8",
+    totalCount: "0",
     pricePerDay: String(BED_CATEGORIES[3].defaultPricePerDay),
-  },
-  {
-    type: "EMERGENCY",
-    label: BED_CATEGORIES[4].label,
-    ward: BED_CATEGORIES[4].defaultWard,
-    totalCount: "5",
-    pricePerDay: String(BED_CATEGORIES[4].defaultPricePerDay),
   },
 ];
 
@@ -141,7 +135,7 @@ export function ConnectHospitalForm(): React.JSX.Element {
   const [resolvedLabel, setResolvedLabel] = React.useState<string | null>(null);
   const [geocoding, setGeocoding] = React.useState(false);
 
-  // Initial 5 bed category counters
+  // Initial 4 bed category counters (General, Semi-Private, Private, ICU)
   const [bedCategories, setBedCategories] = React.useState<BedCategoryDraft[]>(
     INITIAL_BED_CATEGORIES
   );
@@ -587,11 +581,16 @@ export function ConnectHospitalForm(): React.JSX.Element {
               </label>
               <Input
                 id="hosp-phone"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                title="Enter a 10-digit contact number (numbers only)"
                 required
-                placeholder="+91-79-26401100"
+                placeholder="e.g. 9876543210"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="h-10 rounded-xl border-surface-border bg-elevated text-sm text-copy-primary placeholder:text-copy-faint"
+                onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                className="h-10 rounded-xl border-surface-border bg-elevated font-mono text-sm text-copy-primary placeholder:text-copy-faint"
               />
             </div>
 
@@ -891,10 +890,11 @@ export function ConnectHospitalForm(): React.JSX.Element {
                 4. Bed Capacity by Category &amp; Per-Day Pricing
               </CardTitle>
               <CardDescription className="text-xs text-copy-muted">
-                Enter how many beds your hospital has in each of the 5
-                categories (enter 0 if a category is not offered). Your
-                receptionist can update counts and prices anytime after
-                approval.
+                Enter how many beds your hospital has in each category (small
+                OPD-only clinics can leave all counts at 0). Bed Booking and
+                Emergency &amp; ICU add-ons unlock based on the bed types
+                configured above 0. Your receptionist can update counts and
+                prices anytime after approval.
               </CardDescription>
             </div>
             <span className="rounded-xl border border-brand/30 bg-accent-dim px-3 py-1 font-mono text-xs font-semibold text-brand">

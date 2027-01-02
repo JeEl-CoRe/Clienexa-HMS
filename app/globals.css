@@ -153,6 +153,10 @@
   body {
     @apply bg-soft-ice text-copy-primary font-sans;
   }
+  ::selection {
+    background-color: #0284C7;
+    color: #FFFFFF;
+  }
 }
 
 /* Stitch Frosted Clinical Luxury Glass Utilities */

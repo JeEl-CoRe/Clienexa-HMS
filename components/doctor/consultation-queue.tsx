@@ -31,6 +31,8 @@ interface ConsultationQueueProps {
   initialSummary: DoctorQueueSummary;
   initialAdmittedPatients: AdmittedPatientItem[];
   todayIsoDate: string;
+  hasBedBooking?: boolean;
+  hasIcu?: boolean;
 }
 
 type StatusTab = "CURRENT" | "ADMITTED" | "COMPLETED";
@@ -40,8 +42,11 @@ export function ConsultationQueue({
   initialSummary,
   initialAdmittedPatients,
   todayIsoDate,
+  hasBedBooking = false,
+  hasIcu = false,
 }: ConsultationQueueProps): React.JSX.Element {
   const router = useRouter();
+  const canViewAdmitted = hasBedBooking || hasIcu;
   const [appointments, setAppointments] =
     React.useState<DoctorAppointmentItem[]>(initialAppointments);
   const [summary, setSummary] =
@@ -56,7 +61,9 @@ export function ConsultationQueue({
   const syncQueue = React.useCallback(async (): Promise<void> => {
     const [apptRes, admittedRes] = await Promise.all([
       fetch("/api/doctor/appointments", { cache: "no-store" }),
-      fetch("/api/doctor/admitted-patients", { cache: "no-store" }),
+      canViewAdmitted
+        ? fetch("/api/doctor/admitted-patients", { cache: "no-store" })
+        : Promise.resolve(null),
     ]);
     if (apptRes.ok) {
       const data = (await apptRes.json()) as {
@@ -66,13 +73,13 @@ export function ConsultationQueue({
       if (data.appointments) setAppointments(data.appointments);
       if (data.summary) setSummary(data.summary);
     }
-    if (admittedRes.ok) {
+    if (admittedRes?.ok) {
       const data = (await admittedRes.json()) as {
         admittedPatients?: AdmittedPatientItem[];
       };
       if (data.admittedPatients) setAdmittedPatients(data.admittedPatients);
     }
-  }, []);
+  }, [canViewAdmitted]);
 
   const { isSyncing, lastSyncedAt, syncNow } = useLiveSync({
     onSync: syncQueue,
@@ -150,24 +157,28 @@ export function ConsultationQueue({
               {(
                 [
                   {
-                    id: "CURRENT",
+                    id: "CURRENT" as const,
                     label: "Current Patient",
                     count: currentPatient ? 1 : 0,
                     icon: Stethoscope,
                   },
+                  ...(canViewAdmitted
+                    ? [
+                        {
+                          id: "ADMITTED" as const,
+                          label: "Admitted Patients",
+                          count: admittedPatients.length,
+                          icon: BedDouble,
+                        },
+                      ]
+                    : []),
                   {
-                    id: "ADMITTED",
-                    label: "Admitted Patients",
-                    count: admittedPatients.length,
-                    icon: BedDouble,
-                  },
-                  {
-                    id: "COMPLETED",
+                    id: "COMPLETED" as const,
                     label: "Completed",
                     count: completedList.length,
                     icon: ClipboardCheck,
                   },
-                ] as const
+                ]
               ).map((tabItem) => {
                 const Icon = tabItem.icon;
                 const isActive = tab === tabItem.id;
@@ -246,6 +257,7 @@ export function ConsultationQueue({
               appointment={currentPatient}
               todayIsoDate={todayIsoDate}
               waitingAfterCurrentCount={summary.waitingAfterCurrentCount}
+              hasBedBooking={hasBedBooking}
               onCompleted={handleConsultationCompleted}
             />
 
@@ -285,9 +297,10 @@ export function ConsultationQueue({
             </p>
           </div>
         )
-      ) : tab === "ADMITTED" ? (
+      ) : tab === "ADMITTED" && canViewAdmitted ? (
         <AdmittedPatientsWorkspace
           admittedPatients={admittedPatients}
+          hasIcu={hasIcu}
           onPrescriptionIssued={async (message) => {
             setFeedback(message);
             await syncQueue();

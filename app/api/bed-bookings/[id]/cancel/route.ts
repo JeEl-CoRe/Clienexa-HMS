@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { requireApiRole } from "@/lib/auth/guards";
+import { prisma } from "@/lib/db";
 import { cancelBedBooking } from "@/lib/services/bed-bookings";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { bedBookingActionNotesSchema } from "@/lib/validators/bed-booking";
 
 export async function PATCH(
@@ -15,7 +17,7 @@ export async function PATCH(
     );
   }
 
-  const guard = await requireApiRole(["RECEPTIONIST", "DOCTOR"]);
+  const guard = await requireApiRole(["RECEPTIONIST"]);
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {
@@ -43,12 +45,42 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
+  const [existingBooking, sub] = await Promise.all([
+    prisma.bedBooking.findFirst({
+      where: { id, hospitalId: guard.user.hospitalId },
+      select: { bed: { select: { wardType: true } } },
+    }),
+    getHospitalSubscriptionState(guard.user.hospitalId),
+  ]);
+  if (existingBooking) {
+    if (existingBooking.bed.wardType === "ICU" && !sub.hasIcu) {
+      return NextResponse.json(
+        {
+          code: "MODULE_LOCKED",
+          error:
+            "Emergency & ICU Module is locked on your hospital's current plan.",
+        },
+        { status: 403 }
+      );
+    }
+    if (existingBooking.bed.wardType !== "ICU" && !sub.hasBedBooking) {
+      return NextResponse.json(
+        {
+          code: "MODULE_LOCKED",
+          error:
+            "Bed Booking Module is locked on your hospital's current plan.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   try {
     const booking = await cancelBedBooking({
       bookingId: id,
       hospitalId: guard.user.hospitalId,
       actorUserId: guard.user.id,
-      actorRole: guard.user.role as "RECEPTIONIST" | "DOCTOR",
+      actorRole: "RECEPTIONIST",
       notes,
     });
     return NextResponse.json({ booking }, { status: 200 });

@@ -3,7 +3,9 @@ import { requireApiRole } from "@/lib/auth/guards";
 import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 
 export async function GET(): Promise<NextResponse> {
-  const guard = await requireApiRole(["RECEPTIONIST", "DOCTOR", "PHARMACY"]);
+  const guard = await requireApiRole(["RECEPTIONIST", "DOCTOR", "PHARMACY"], {
+    allowWithoutActiveSubscription: true,
+  });
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {

@@ -8,6 +8,7 @@ import {
   listHospitalAppointments,
   listHospitalDoctors,
 } from "@/lib/services/receptionist-appointments";
+import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
 import { createManualAppointmentSchema } from "@/lib/validators/receptionist";
 
 export async function GET(): Promise<NextResponse> {
@@ -22,17 +23,33 @@ export async function GET(): Promise<NextResponse> {
   }
 
   const hospitalId = guard.user.hospitalId;
+  const sub = await getHospitalSubscriptionState(hospitalId);
+  const showAvailableBeds = sub.hasBedBooking || sub.hasIcu;
+  const excludedTypes: ("EMERGENCY" | "GENERAL" | "SEMI_PRIVATE" | "PRIVATE" | "ICU")[] = [
+    "EMERGENCY",
+    ...(!sub.hasBedBooking
+      ? (["GENERAL", "SEMI_PRIVATE", "PRIVATE"] as const)
+      : []),
+    ...(!sub.hasIcu ? (["ICU"] as const) : []),
+  ];
   const [appointments, doctors, hospitalBeds] = await Promise.all([
     listHospitalAppointments(hospitalId),
     listHospitalDoctors(hospitalId),
-    prisma.bed.findMany({
-      where: { hospitalId },
-      select: {
-        totalCount: true,
-        occupiedCount: true,
-        maintenanceCount: true,
-      },
-    }),
+    showAvailableBeds
+      ? prisma.bed.findMany({
+          where: {
+            hospitalId,
+            type: {
+              notIn: excludedTypes,
+            },
+          },
+          select: {
+            totalCount: true,
+            occupiedCount: true,
+            maintenanceCount: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   const availableBeds = hospitalBeds.reduce(
@@ -104,7 +121,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (error instanceof Error) {
       if (error.message === "INVALID_PHONE") {
         return NextResponse.json(
-          { error: "Enter a valid phone number with at least 7 digits." },
+          { error: "Enter a valid 10-digit contact number (numbers only)." },
           { status: 400 }
         );
       }

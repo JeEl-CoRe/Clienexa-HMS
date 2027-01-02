@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE } from "@/lib/phone";
 
 export const passwordSchema = z
   .string()
@@ -46,7 +47,10 @@ export const registerSchema = z
     phone: z
       .string()
       .trim()
-      .max(25, "Phone number is too long")
+      .refine(
+        (val) => val === "" || PHONE_10_DIGIT_REGEX.test(val),
+        PHONE_VALIDATION_MESSAGE
+      )
       .optional()
       .or(z.literal("")),
     password: passwordSchema,

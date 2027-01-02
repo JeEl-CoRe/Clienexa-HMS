@@ -27,6 +27,8 @@ async function BillingContent(): Promise<React.JSX.Element> {
       initialPending={data.pendingPatients}
       initialPaidBills={data.paidBills}
       initialSettings={data.settings}
+      billingMode={sub.billingMode}
+      hasBedBooking={sub.hasBedBooking}
       hasIcu={sub.hasIcu}
     />
   );

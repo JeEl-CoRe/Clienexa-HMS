@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 import {
+  BedDouble,
   Check,
   CreditCard,
   HeartPulse,
@@ -11,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
+  BED_BOOKING_ADDON_CONFIG,
   calculatePlanTotal,
   formatSubscriptionPrice,
   ICU_ADDON_CONFIG,
@@ -30,22 +32,64 @@ export function ChoosePlanView({
   currentSubscription,
 }: ChoosePlanViewProps): React.JSX.Element {
   const router = useRouter();
-  const [includeIcu, setIncludeIcu] = React.useState(false);
+  const canSelectBedBooking = currentSubscription.hospitalHasNormalBeds;
+  const canSelectIcu = currentSubscription.hospitalHasIcuBeds;
+
+  const [includeBedBookingByPlan, setIncludeBedBookingByPlan] = React.useState<
+    Record<SubscriptionPlanCode, boolean>
+  >({
+    MONTHLY: false,
+    YEARLY: false,
+  });
+  const [includeIcuByPlan, setIncludeIcuByPlan] = React.useState<
+    Record<SubscriptionPlanCode, boolean>
+  >({
+    MONTHLY: false,
+    YEARLY: false,
+  });
   const [busyPlan, setBusyPlan] = React.useState<SubscriptionPlanCode | null>(
     null
   );
 
+  function toggleBedBookingForPlan(planCode: SubscriptionPlanCode): void {
+    if (!canSelectBedBooking) return;
+    setIncludeBedBookingByPlan((prev) => ({
+      ...prev,
+      [planCode]: !prev[planCode],
+    }));
+  }
+
+  function toggleIcuForPlan(planCode: SubscriptionPlanCode): void {
+    if (!canSelectIcu) return;
+    setIncludeIcuByPlan((prev) => ({
+      ...prev,
+      [planCode]: !prev[planCode],
+    }));
+  }
+
   async function handlePay(planCode: SubscriptionPlanCode): Promise<void> {
     const plan = SUBSCRIPTION_PLANS[planCode];
-    const icuPrice = includeIcu ? plan.icuAddonPrice : 0;
-    const total = calculatePlanTotal(planCode, includeIcu);
+    const includeBedBooking =
+      canSelectBedBooking && includeBedBookingByPlan[planCode];
+    const includeIcu = canSelectIcu && includeIcuByPlan[planCode];
+    const total = calculatePlanTotal(planCode, {
+      includeBedBooking,
+      includeIcu,
+    });
 
     const coreListHtml = LOCKED_CORE_MODULES.map(
       (m) => `<li style="margin:2px 0;">✓ ${m.label}</li>`
     ).join("");
-    const icuHtml = includeIcu
-      ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${ICU_ADDON_CONFIG.name} (+${formatSubscriptionPrice(icuPrice)})</li>`
-      : `<li style="margin:4px 0;color:#64748B;">✗ ${ICU_ADDON_CONFIG.name} (Not selected — locked)</li>`;
+    const bedHtml = canSelectBedBooking
+      ? includeBedBooking
+        ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${BED_BOOKING_ADDON_CONFIG.name} (+${formatSubscriptionPrice(plan.bedBookingAddonPrice)})</li>`
+        : `<li style="margin:4px 0;color:#64748B;">✗ ${BED_BOOKING_ADDON_CONFIG.name} (Not selected — locked)</li>`
+      : "";
+    const icuHtml = canSelectIcu
+      ? includeIcu
+        ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${ICU_ADDON_CONFIG.name} (+${formatSubscriptionPrice(plan.icuAddonPrice)})</li>`
+        : `<li style="margin:4px 0;color:#64748B;">✗ ${ICU_ADDON_CONFIG.name} (Not selected — locked)</li>`
+      : "";
 
     const confirm = await Swal.fire({
       title: `Confirm ${plan.name}`,
@@ -56,6 +100,7 @@ export function ChoosePlanView({
           <div style="margin-bottom:4px;"><strong>Selected Modules:</strong></div>
           <ul style="list-style:none;padding-left:6px;margin:0 0 10px 0;">
             ${coreListHtml}
+            ${bedHtml}
             ${icuHtml}
           </ul>
           <div style="border-top:1px solid #cbd5e1;padding-top:8px;display:flex;justify-content:space-between;font-size:15px;font-weight:800;color:#0f172a;">
@@ -93,7 +138,7 @@ export function ChoosePlanView({
       const res = await fetch("/api/receptionist/subscription/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planCode, includeIcu }),
+        body: JSON.stringify({ planCode, includeBedBooking, includeIcu }),
       });
       const json = (await res.json()) as {
         subscription?: HospitalSubscriptionState;
@@ -110,9 +155,18 @@ export function ChoosePlanView({
         return;
       }
 
+      const activeModules = [
+        includeBedBooking ? "Bed Booking" : null,
+        includeIcu ? "Emergency & ICU" : null,
+      ].filter(Boolean);
+
       await Swal.fire({
         title: "Payment Successful",
-        text: `${plan.name} is now active${includeIcu ? " with ICU Module unlocked" : " (ICU Module locked)"}!`,
+        text: `${plan.name} is now active${
+          activeModules.length > 0
+            ? ` with ${activeModules.join(" & ")} unlocked`
+            : " (OPD Core Plan)"
+        }!`,
         icon: "success",
         confirmButtonText: "Open Dashboard",
         confirmButtonColor: "#00685F",
@@ -142,10 +196,10 @@ export function ChoosePlanView({
         <h1 className="editorial-display text-3xl sm:text-4xl">
           Choose Your Plan
         </h1>
-        <p className="mx-auto max-w-xl text-sm text-[#475569]">
+        <p className="mx-auto max-w-2xl text-sm text-[#475569]">
           {currentSubscription.isExpired
             ? "Your previous subscription has expired. Renew below to unlock full management — all existing hospital records and admitted patients are safe."
-            : "Activate a plan for your hospital owner account. Doctor, Patient, and Pharmacy accounts of your hospital work under this plan."}
+            : "Activate an OPD Core plan or independently add Bed Booking and Emergency & ICU modules based on your hospital's configured beds."}
         </p>
       </header>
 
@@ -153,16 +207,37 @@ export function ChoosePlanView({
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {(["MONTHLY", "YEARLY"] as const).map((code) => {
           const plan = SUBSCRIPTION_PLANS[code];
-          const total = calculatePlanTotal(code, includeIcu);
+          const includeBedBooking =
+            canSelectBedBooking && includeBedBookingByPlan[code];
+          const includeIcu = canSelectIcu && includeIcuByPlan[code];
+          const total = calculatePlanTotal(code, {
+            includeBedBooking,
+            includeIcu,
+          });
           const isBusy = busyPlan === code;
+
+          const breakdownParts: string[] = [
+            `Base ${formatSubscriptionPrice(plan.basePrice)}`,
+          ];
+          if (includeBedBooking) {
+            breakdownParts.push(
+              `Bed Booking +${formatSubscriptionPrice(plan.bedBookingAddonPrice)}`
+            );
+          }
+          if (includeIcu) {
+            breakdownParts.push(
+              `ICU +${formatSubscriptionPrice(plan.icuAddonPrice)}`
+            );
+          }
+          if (!includeBedBooking && !includeIcu) {
+            breakdownParts.push("OPD Core only");
+          }
 
           return (
             <article
               key={code}
               className={`glass-card flex flex-col justify-between gap-6 p-7 ${
-                code === "YEARLY"
-                  ? "ring-2 ring-[#00685F]/40"
-                  : ""
+                code === "YEARLY" ? "ring-2 ring-[#00685F]/40" : ""
               }`}
             >
               <div className="space-y-5">
@@ -189,14 +264,11 @@ export function ChoosePlanView({
                     {formatSubscriptionPrice(total)}
                   </p>
                   <p className="mt-1 font-mono text-[11px] text-[#475569]">
-                    Base {formatSubscriptionPrice(plan.basePrice)}
-                    {includeIcu
-                      ? ` + ICU ${formatSubscriptionPrice(plan.icuAddonPrice)}`
-                      : " · ICU not included"}
+                    {breakdownParts.join(" · ")}
                   </p>
                 </div>
 
-                {/* Locked Core Modules (Already Ticked & Cannot Untick) */}
+                {/* Included Core Modules + Independent Optional Add-ons */}
                 <div className="space-y-2">
                   <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#0F172A]">
                     <Lock className="size-3.5 text-[#00685F]" />
@@ -208,14 +280,12 @@ export function ChoosePlanView({
                         key={mod.code}
                         className="flex items-start gap-2.5 rounded-xl border border-white/80 bg-white/45 px-3 py-2 text-xs"
                       >
-                        <input
-                          type="checkbox"
-                          checked
-                          disabled
-                          readOnly
-                          aria-label={`${mod.label} included`}
-                          className="mt-0.5 size-4 accent-[#00685F]"
-                        />
+                        <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
+                          <Check
+                            className="size-4 text-[#00685F]"
+                            strokeWidth={2.5}
+                          />
+                        </span>
                         <div className="flex-1">
                           <span className="font-bold text-[#0F172A]">
                             {mod.label}
@@ -224,9 +294,113 @@ export function ChoosePlanView({
                             — {mod.description}
                           </span>
                         </div>
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-[#00685F]" />
                       </li>
                     ))}
+
+                    {/* Optional Selectable Bed Booking Module (only when hospital has normal ward beds) */}
+                    {canSelectBedBooking && (
+                      <li>
+                        <label
+                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                            includeBedBooking
+                              ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
+                              : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={includeBedBooking}
+                            onChange={() => toggleBedBookingForPlan(code)}
+                            className="sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
+                          >
+                            {includeBedBooking ? (
+                              <Check
+                                className="size-4 text-[#00685F]"
+                                strokeWidth={2.75}
+                              />
+                            ) : (
+                              <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
+                            )}
+                          </span>
+                          <div className="flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
+                                <BedDouble className="size-3.5 text-[#00685F]" />
+                                {BED_BOOKING_ADDON_CONFIG.name}
+                                <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
+                                  Optional
+                                </span>
+                              </span>
+                              <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
+                                +
+                                {formatSubscriptionPrice(
+                                  plan.bedBookingAddonPrice
+                                )}
+                                /{code === "YEARLY" ? "yr" : "mo"}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#475569]">
+                              {BED_BOOKING_ADDON_CONFIG.description}
+                            </p>
+                          </div>
+                        </label>
+                      </li>
+                    )}
+
+                    {/* Optional Selectable Emergency & ICU Module (independent; only when hospital has ICU beds) */}
+                    {canSelectIcu && (
+                      <li>
+                        <label
+                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                            includeIcu
+                              ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
+                              : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={includeIcu}
+                            onChange={() => toggleIcuForPlan(code)}
+                            className="sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
+                          >
+                            {includeIcu ? (
+                              <Check
+                                className="size-4 text-[#00685F]"
+                                strokeWidth={2.75}
+                              />
+                            ) : (
+                              <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
+                            )}
+                          </span>
+                          <div className="flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
+                                <HeartPulse className="size-3.5 text-[#E11D48]" />
+                                {ICU_ADDON_CONFIG.name}
+                                <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
+                                  Optional
+                                </span>
+                              </span>
+                              <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
+                                +{formatSubscriptionPrice(plan.icuAddonPrice)}/
+                                {code === "YEARLY" ? "yr" : "mo"}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#475569]">
+                              {ICU_ADDON_CONFIG.description}
+                            </p>
+                          </div>
+                        </label>
+                      </li>
+                    )}
                   </ul>
                 </div>
               </div>
@@ -246,43 +420,6 @@ export function ChoosePlanView({
           );
         })}
       </div>
-
-      {/* Selectable Extra Add-On: ICU Module */}
-      <section className="glass-card border-2 border-dashed border-[#00685F]/35 p-6">
-        <label className="flex cursor-pointer flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-3.5">
-            <input
-              type="checkbox"
-              checked={includeIcu}
-              onChange={(e) => setIncludeIcu(e.target.checked)}
-              className="mt-1 size-5 shrink-0 cursor-pointer accent-[#00685F]"
-            />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <HeartPulse className="size-5 text-[#E11D48]" />
-                <span className="font-heading text-xl font-bold text-[#0F172A]">
-                  {ICU_ADDON_CONFIG.name}
-                </span>
-                <span className="rounded-full border border-[#00685F]/30 bg-[#E6F4F1] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#003732]">
-                  OPTIONAL EXTRA
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-[#475569]">
-                {ICU_ADDON_CONFIG.description}
-              </p>
-            </div>
-          </div>
-
-          <div className="shrink-0 rounded-2xl border border-white/85 bg-white/70 px-4 py-2.5 text-right font-mono">
-            <p className="text-xs font-extrabold text-[#003732]">
-              +{formatSubscriptionPrice(ICU_ADDON_CONFIG.monthlyPrice)} / month
-            </p>
-            <p className="text-xs font-extrabold text-[#00685F]">
-              +{formatSubscriptionPrice(ICU_ADDON_CONFIG.yearlyPrice)} / year
-            </p>
-          </div>
-        </label>
-      </section>
     </div>
   );
 }

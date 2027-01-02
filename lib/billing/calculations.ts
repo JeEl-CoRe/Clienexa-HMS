@@ -84,13 +84,25 @@ export function formatInrAscii(value: number): string {
   })}`;
 }
 
+export const ICU_BILLING_TERM_REGEX =
+  /\b(ICU|ICCU|CCU|NICU|PICU|INTENSIVE\s+CARE)\b/i;
+
+export function containsIcuBillingTerm(
+  value: string | null | undefined
+): boolean {
+  if (!value) return false;
+  return ICU_BILLING_TERM_REGEX.test(value);
+}
+
 export function isIcuLikeWard(wardTypeOrLabel: string): boolean {
   const upper = wardTypeOrLabel.toUpperCase();
   return (
     upper.includes("ICU") ||
     upper.includes("CCU") ||
     upper.includes("ICCU") ||
-    upper.includes("NICU")
+    upper.includes("NICU") ||
+    upper.includes("PICU") ||
+    upper.includes("INTENSIVE CARE")
   );
 }
 
@@ -281,6 +293,35 @@ function toHospitalCalendarDayNumber(date: Date): number {
     ) /
       (1000 * 60 * 60 * 24)
   );
+}
+
+/**
+ * Calendar-day difference in hospital local time (IST), minimum 0.
+ * Used for TRANSFERRED bed segments so a multi-day transfer does not double-bill the transfer day.
+ */
+export function computeCalendarDayDiff(
+  startDate: Date,
+  endDate: Date = new Date()
+): number {
+  const startDay = toHospitalCalendarDayNumber(startDate);
+  const endDay = toHospitalCalendarDayNumber(endDate);
+  return Math.max(0, endDay - startDay);
+}
+
+/**
+ * Formats an exact hospital timestamp (IST) including seconds for ICU / transfer audit lines.
+ */
+export function formatHospitalDateTimeWithSeconds(date: Date): string {
+  return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
 }
 
 /**

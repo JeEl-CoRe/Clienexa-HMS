@@ -34,6 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useLiveSync } from "@/lib/hooks/use-live-sync";
+import { sanitizePhoneInput } from "@/lib/phone";
 import { compareAcceptedQueueOrder } from "@/lib/queue-order";
 import { formatWeightDisplay, hasAnyVitals } from "@/lib/vitals";
 import type {
@@ -47,6 +48,7 @@ interface AppointmentQueueProps {
   initialAppointments: ReceptionistAppointmentItem[];
   initialDoctors: HospitalDoctorOption[];
   initialAvailableBeds: number;
+  showAvailableBeds?: boolean;
   receptionistName?: string;
 }
 
@@ -123,6 +125,7 @@ export function AppointmentQueue({
   initialAppointments,
   initialDoctors,
   initialAvailableBeds,
+  showAvailableBeds = true,
   receptionistName,
 }: AppointmentQueueProps): React.JSX.Element {
   void receptionistName;
@@ -327,12 +330,16 @@ export function AppointmentQueue({
       icon: ClipboardList,
       href: "/receptionist",
     },
-    {
-      label: "Available Beds",
-      value: availableBeds,
-      icon: BedDouble,
-      href: "/receptionist/beds",
-    },
+    ...(showAvailableBeds
+      ? [
+          {
+            label: "Available Beds",
+            value: availableBeds,
+            icon: BedDouble,
+            href: "/receptionist/beds",
+          },
+        ]
+      : []),
   ];
 
   const visible = appointments.filter((item) => {
@@ -1545,10 +1552,16 @@ export function AppointmentQueue({
                 <input
                   id="walkin-phone"
                   type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  title="Enter a 10-digit contact number (numbers only)"
                   required
-                  placeholder="e.g. +91-9876543210"
+                  placeholder="e.g. 9876543210"
                   value={walkInPhone}
-                  onChange={(e) => setWalkInPhone(e.target.value)}
+                  onChange={(e) =>
+                    setWalkInPhone(sanitizePhoneInput(e.target.value))
+                  }
                   className="glass-input h-10 px-3.5 font-mono text-sm"
                 />
               </label>

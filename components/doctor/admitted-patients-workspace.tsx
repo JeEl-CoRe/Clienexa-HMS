@@ -166,9 +166,11 @@ function formatRxStatus(
 
 function AdmittedPatientCard({
   item,
+  hasIcu,
   onPrescriptionIssued,
 }: {
   item: AdmittedPatientItem;
+  hasIcu: boolean;
   onPrescriptionIssued: (message: string) => Promise<void>;
 }): React.JSX.Element {
   const [composerOpen, setComposerOpen] = React.useState(false);
@@ -385,11 +387,13 @@ function AdmittedPatientCard({
                 <span className="size-1.5 animate-pulse rounded-full bg-[#10B981]" />
                 Admitted
               </span>
-              {item.bookingType === "EMERGENCY" && (
-                <span className="rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2.5 py-0.5 text-[11px] font-bold text-[#881337] uppercase">
-                  Emergency{item.priority ? ` · ${item.priority}` : ""}
-                </span>
-              )}
+              {hasIcu &&
+                (item.bed.wardType === "ICU" ||
+                  item.bookingType === "EMERGENCY") && (
+                  <span className="rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2.5 py-0.5 text-[11px] font-bold text-[#881337] uppercase">
+                    ICU{item.priority ? ` · ${item.priority}` : ""}
+                  </span>
+                )}
               {hasAllergyAlert && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#F3B8C8] bg-[#FCEBF0] px-2.5 py-0.5 text-[11px] font-bold text-[#9F1239] uppercase">
                   <AlertTriangle className="size-3 shrink-0" />
@@ -930,11 +934,13 @@ function AdmittedPatientCard({
 
 export interface AdmittedPatientsWorkspaceProps {
   admittedPatients: AdmittedPatientItem[];
+  hasIcu?: boolean;
   onPrescriptionIssued: (message: string) => Promise<void>;
 }
 
 export function AdmittedPatientsWorkspace({
   admittedPatients,
+  hasIcu = false,
   onPrescriptionIssued,
 }: AdmittedPatientsWorkspaceProps): React.JSX.Element {
   const [query, setQuery] = React.useState("");
@@ -1001,6 +1007,7 @@ export function AdmittedPatientsWorkspace({
             <AdmittedPatientCard
               key={item.bookingId}
               item={item}
+              hasIcu={hasIcu}
               onPrescriptionIssued={onPrescriptionIssued}
             />
           ))}

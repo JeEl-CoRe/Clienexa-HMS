@@ -34,7 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       data-scroll-behavior="smooth"
       className={`${cormorant.variable} ${lato.variable} ${splineSansMono.variable} h-full scroll-smooth antialiased`}
     >
-      <body className="relative min-h-full flex flex-col bg-soft-ice text-copy-primary font-sans selection:bg-[#E6F4F1] selection:text-[#003732]">
+      <body className="relative min-h-full flex flex-col bg-soft-ice text-copy-primary font-sans selection:bg-[#0284C7] selection:text-white">
         {/* Ambient Soft Ice & Mint Mesh Canvas behind clear glass */}
         <div
           aria-hidden="true"

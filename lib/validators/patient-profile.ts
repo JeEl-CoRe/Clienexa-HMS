@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE } from "@/lib/phone";
 import { PATIENT_GENDER_OPTIONS } from "@/lib/validators/receptionist";
 
 export const BLOOD_GROUP_OPTIONS = [
@@ -21,9 +22,7 @@ export const updatePatientProfileSchema = z.object({
   phone: z
     .string()
     .trim()
-    .min(7, "Enter a valid phone number")
-    .max(20, "Phone number is too long")
-    .regex(/^[0-9+\-\s()]+$/, "Phone number contains invalid characters"),
+    .regex(PHONE_10_DIGIT_REGEX, PHONE_VALIDATION_MESSAGE),
   age: z.coerce
     .number()
     .int("Age must be a whole number")
@@ -45,7 +44,10 @@ export const updatePatientProfileSchema = z.object({
   emergencyContact: z
     .string()
     .trim()
-    .max(120, "Emergency contact must be at most 120 characters")
+    .refine(
+      (val) => val === "" || PHONE_10_DIGIT_REGEX.test(val),
+      "Emergency contact must be a 10-digit number (numbers only)"
+    )
     .optional()
     .or(z.literal("")),
   address: z
