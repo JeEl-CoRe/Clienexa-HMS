@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 import {
+  Activity,
   BedDouble,
   Check,
   CreditCard,
@@ -17,6 +18,7 @@ import {
   formatSubscriptionPrice,
   ICU_ADDON_CONFIG,
   LOCKED_CORE_MODULES,
+  OT_ADDON_CONFIG,
   SUBSCRIPTION_PLANS,
   type SubscriptionPlanCode,
 } from "@/lib/config/subscription-plans";
@@ -34,6 +36,7 @@ export function ChoosePlanView({
   const router = useRouter();
   const canSelectBedBooking = currentSubscription.hospitalHasNormalBeds;
   const canSelectIcu = currentSubscription.hospitalHasIcuBeds;
+  const canSelectOt = currentSubscription.hospitalHasOtRooms;
 
   const [includeBedBookingByPlan, setIncludeBedBookingByPlan] = React.useState<
     Record<SubscriptionPlanCode, boolean>
@@ -42,6 +45,12 @@ export function ChoosePlanView({
     YEARLY: false,
   });
   const [includeIcuByPlan, setIncludeIcuByPlan] = React.useState<
+    Record<SubscriptionPlanCode, boolean>
+  >({
+    MONTHLY: false,
+    YEARLY: false,
+  });
+  const [includeOtByPlan, setIncludeOtByPlan] = React.useState<
     Record<SubscriptionPlanCode, boolean>
   >({
     MONTHLY: false,
@@ -67,14 +76,24 @@ export function ChoosePlanView({
     }));
   }
 
+  function toggleOtForPlan(planCode: SubscriptionPlanCode): void {
+    if (!canSelectOt) return;
+    setIncludeOtByPlan((prev) => ({
+      ...prev,
+      [planCode]: !prev[planCode],
+    }));
+  }
+
   async function handlePay(planCode: SubscriptionPlanCode): Promise<void> {
     const plan = SUBSCRIPTION_PLANS[planCode];
     const includeBedBooking =
       canSelectBedBooking && includeBedBookingByPlan[planCode];
     const includeIcu = canSelectIcu && includeIcuByPlan[planCode];
+    const includeOt = canSelectOt && includeOtByPlan[planCode];
     const total = calculatePlanTotal(planCode, {
       includeBedBooking,
       includeIcu,
+      includeOt,
     });
 
     const coreListHtml = LOCKED_CORE_MODULES.map(
@@ -90,6 +109,11 @@ export function ChoosePlanView({
         ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${ICU_ADDON_CONFIG.name} (+${formatSubscriptionPrice(plan.icuAddonPrice)})</li>`
         : `<li style="margin:4px 0;color:#64748B;">✗ ${ICU_ADDON_CONFIG.name} (Not selected — locked)</li>`
       : "";
+    const otHtml = canSelectOt
+      ? includeOt
+        ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${OT_ADDON_CONFIG.name} (+${formatSubscriptionPrice(plan.otAddonPrice)})</li>`
+        : `<li style="margin:4px 0;color:#64748B;">✗ ${OT_ADDON_CONFIG.name} (Not selected — locked)</li>`
+      : "";
 
     const confirm = await Swal.fire({
       title: `Confirm ${plan.name}`,
@@ -102,6 +126,7 @@ export function ChoosePlanView({
             ${coreListHtml}
             ${bedHtml}
             ${icuHtml}
+            ${otHtml}
           </ul>
           <div style="border-top:1px solid #cbd5e1;padding-top:8px;display:flex;justify-content:space-between;font-size:15px;font-weight:800;color:#0f172a;">
             <span>Total Payable (Demo)</span>
@@ -138,7 +163,12 @@ export function ChoosePlanView({
       const res = await fetch("/api/receptionist/subscription/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planCode, includeBedBooking, includeIcu }),
+        body: JSON.stringify({
+          planCode,
+          includeBedBooking,
+          includeIcu,
+          includeOt,
+        }),
       });
       const json = (await res.json()) as {
         subscription?: HospitalSubscriptionState;
@@ -158,6 +188,7 @@ export function ChoosePlanView({
       const activeModules = [
         includeBedBooking ? "Bed Booking" : null,
         includeIcu ? "Emergency & ICU" : null,
+        includeOt ? "Operation Theater" : null,
       ].filter(Boolean);
 
       await Swal.fire({
@@ -210,9 +241,11 @@ export function ChoosePlanView({
           const includeBedBooking =
             canSelectBedBooking && includeBedBookingByPlan[code];
           const includeIcu = canSelectIcu && includeIcuByPlan[code];
+          const includeOt = canSelectOt && includeOtByPlan[code];
           const total = calculatePlanTotal(code, {
             includeBedBooking,
             includeIcu,
+            includeOt,
           });
           const isBusy = busyPlan === code;
 
@@ -229,7 +262,12 @@ export function ChoosePlanView({
               `ICU +${formatSubscriptionPrice(plan.icuAddonPrice)}`
             );
           }
-          if (!includeBedBooking && !includeIcu) {
+          if (includeOt) {
+            breakdownParts.push(
+              `OT +${formatSubscriptionPrice(plan.otAddonPrice)}`
+            );
+          }
+          if (!includeBedBooking && !includeIcu && !includeOt) {
             breakdownParts.push("OPD Core only");
           }
 
@@ -396,6 +434,57 @@ export function ChoosePlanView({
                             </div>
                             <p className="mt-0.5 text-[11px] text-[#475569]">
                               {ICU_ADDON_CONFIG.description}
+                            </p>
+                          </div>
+                        </label>
+                      </li>
+                    )}
+
+                    {/* Optional Selectable Operation Theater (OT) Module (only when hospital configured OT rooms) */}
+                    {canSelectOt && (
+                      <li>
+                        <label
+                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                            includeOt
+                              ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
+                              : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={includeOt}
+                            onChange={() => toggleOtForPlan(code)}
+                            className="sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
+                          >
+                            {includeOt ? (
+                              <Check
+                                className="size-4 text-[#00685F]"
+                                strokeWidth={2.75}
+                              />
+                            ) : (
+                              <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
+                            )}
+                          </span>
+                          <div className="flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
+                                <Activity className="size-3.5 text-[#00685F]" />
+                                {OT_ADDON_CONFIG.name}
+                                <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
+                                  Optional
+                                </span>
+                              </span>
+                              <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
+                                +{formatSubscriptionPrice(plan.otAddonPrice)}/
+                                {code === "YEARLY" ? "yr" : "mo"}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#475569]">
+                              {OT_ADDON_CONFIG.description}
                             </p>
                           </div>
                         </label>

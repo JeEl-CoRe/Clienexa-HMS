@@ -143,6 +143,28 @@ enum SubscriptionStatus {
 enum SubscriptionAddonCode {
   ICU
   BED_BOOKING
+  OT
+}
+
+enum OtRoomStatus {
+  AVAILABLE
+  IN_SURGERY
+  STERILIZING
+  MAINTENANCE
+}
+
+enum OtUrgency {
+  PLANNED
+  EMERGENCY
+}
+
+enum OtBookingStatus {
+  REQUESTED
+  SCHEDULED
+  PRE_OP_READY
+  IN_SURGERY
+  COMPLETED
+  CANCELLED
 }
 
 model User {
@@ -181,6 +203,8 @@ model User {
   receivedPayments     Payment[]            @relation("PaymentReceivedBy")
   ownedHospitals       Hospital[]           @relation("HospitalOwner")
   ownedSubscriptions   Subscription[]       @relation("SubscriptionOwner")
+  patientOtBookings    OtBooking[]          @relation("PatientOtBookings")
+  requestedOtBookings  OtBooking[]          @relation("RequestedOtBookings")
   auditLogs            AuditLog[]
 }
 
@@ -266,6 +290,8 @@ model Hospital {
   staff           StaffProfile[]
   appointments      Appointment[]
   admissionRequests AdmissionRequest[]
+  otRooms           OtRoom[]
+  otBookings        OtBooking[]
   prescriptions     Prescription[]
   reports           MedicalReport[]
 
@@ -340,6 +366,7 @@ model HospitalBed {
   categoryBed          Bed?         @relation(fields: [categoryBedId], references: [id], onDelete: SetNull)
   bookings             BedBooking[] @relation("CurrentBedBookings")
   transferredFromLinks BedBooking[] @relation("TransferredFromBed")
+  postOpOtBookings     OtBooking[]  @relation("PostOpOtBed")
 
   @@unique([hospitalId, bedNumber])
   @@index([hospitalId, wardType, status])
@@ -462,6 +489,7 @@ model Bill {
   patientId               String
   bedBookingId            String?
   appointmentId           String?
+  otBookingId             String?
   doctorId                String?
   billType                BillType     @default(PROVISIONAL)
   status                  BillStatus   @default(PROVISIONAL)
@@ -501,6 +529,7 @@ model Bill {
   patient     User           @relation("PatientBills", fields: [patientId], references: [id], onDelete: Cascade)
   bedBooking  BedBooking?    @relation(fields: [bedBookingId], references: [id], onDelete: SetNull)
   appointment Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  otBooking   OtBooking?     @relation(fields: [otBookingId], references: [id], onDelete: SetNull)
   doctor      DoctorProfile? @relation(fields: [doctorId], references: [id], onDelete: SetNull)
   createdBy   User           @relation("BillCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   finalizedBy User?          @relation("BillFinalizedBy", fields: [finalizedById], references: [id], onDelete: SetNull)
@@ -512,6 +541,7 @@ model Bill {
   @@index([patientId])
   @@index([bedBookingId])
   @@index([appointmentId])
+  @@index([otBookingId])
   @@map("bills")
 }
 
@@ -605,6 +635,7 @@ model DoctorProfile {
   appointments      Appointment[]
   bedBookings       BedBooking[]
   admissionRequests AdmissionRequest[]
+  otBookings        OtBooking[]
   bills             Bill[]
 
   @@index([hospitalId])
@@ -687,11 +718,85 @@ model Appointment {
   handledBy        User?             @relation("HandledAppointments", fields: [handledById], references: [id], onDelete: SetNull)
   prescriptions    Prescription[]
   admissionRequest AdmissionRequest?
+  otBookings       OtBooking[]
   bills            Bill[]
 
   @@index([hospitalId, status])
   @@index([patientId])
   @@index([doctorId])
+}
+
+model OtRoom {
+  id                   String       @id @default(cuid())
+  hospitalId           String
+  roomNumber           String
+  name                 String
+  baseRate             Int          @default(15000)
+  sterilizationMinutes Int          @default(30)
+  status               OtRoomStatus @default(AVAILABLE)
+  sterilizingUntil     DateTime?    @db.Timestamptz(3)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  hospital Hospital    @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  bookings OtBooking[]
+
+  @@unique([hospitalId, roomNumber])
+  @@index([hospitalId, status])
+  @@map("ot_rooms")
+}
+
+model OtBooking {
+  id                 String          @id @default(cuid())
+  otNumber           String          @unique
+  hospitalId         String
+  patientId          String
+  doctorId           String
+  otRoomId           String?
+  appointmentId      String?
+  sourceBedBookingId String?
+  postOpBedId        String?
+  postOpBedBookingId String?
+  procedureName      String
+  urgency            OtUrgency       @default(PLANNED)
+  status             OtBookingStatus @default(REQUESTED)
+  scheduledStart     DateTime?       @db.Timestamptz(3)
+  scheduledEnd       DateTime?       @db.Timestamptz(3)
+  estimatedMinutes   Int             @default(60)
+  anesthetistName    String?
+  otTeamNotes        String?
+  preOpNotes         String?
+  preOpVitalsChecked Boolean         @default(false)
+  preOpConsentSigned Boolean         @default(false)
+  preOpMedsReady     Boolean         @default(false)
+  actualStartAt      DateTime?       @db.Timestamptz(3)
+  actualEndAt        DateTime?       @db.Timestamptz(3)
+  operativeNotes     String?
+  otRoomFee          Int             @default(15000)
+  surgeonFee         Int             @default(0)
+  anesthetistFee     Int             @default(0)
+  requestedById      String
+  scheduledById      String?
+  completedById      String?
+  cancelledAt        DateTime?       @db.Timestamptz(3)
+  cancelReason       String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  hospital    Hospital      @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  patient     User          @relation("PatientOtBookings", fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  otRoom      OtRoom?       @relation(fields: [otRoomId], references: [id], onDelete: SetNull)
+  appointment Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  postOpBed   HospitalBed?  @relation("PostOpOtBed", fields: [postOpBedId], references: [id], onDelete: SetNull)
+  requestedBy User          @relation("RequestedOtBookings", fields: [requestedById], references: [id], onDelete: Restrict)
+  bills       Bill[]
+
+  @@index([hospitalId, status])
+  @@index([hospitalId, otRoomId, scheduledStart, scheduledEnd])
+  @@index([hospitalId, doctorId, scheduledStart, scheduledEnd])
+  @@index([patientId])
+  @@map("ot_bookings")
 }
 
 model Prescription {

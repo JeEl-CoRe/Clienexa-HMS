@@ -29,6 +29,7 @@ export async function GET(): Promise<NextResponse> {
       billingMode: sub.billingMode,
       hasBedBooking: sub.hasBedBooking,
       hasIcu: sub.hasIcu,
+      hasOt: sub.hasOt,
     },
     { status: 200 }
   );
@@ -73,11 +74,28 @@ export async function POST(request: Request): Promise<NextResponse> {
       actorUserId: guard.user.id,
       bedBookingId: parsed.data.bedBookingId,
       appointmentId: parsed.data.appointmentId,
+      otBookingId: parsed.data.otBookingId,
       notes: parsed.data.notes,
     });
     return NextResponse.json({ bill }, { status: 201 });
   } catch (error: unknown) {
     if (error instanceof Error) {
+      if (error.message === "OT_MODULE_LOCKED") {
+        return NextResponse.json(
+          {
+            code: "MODULE_LOCKED",
+            error:
+              "Operation Theater (OT) Module is locked on your hospital's current plan.",
+          },
+          { status: 403 }
+        );
+      }
+      if (error.message === "OT_BOOKING_NOT_COMPLETED") {
+        return NextResponse.json(
+          { error: "Only completed OT surgeries can be billed." },
+          { status: 400 }
+        );
+      }
       if (error.message === "ADMISSION_NOT_FOUND") {
         return NextResponse.json(
           { error: "Admission not found in your hospital." },

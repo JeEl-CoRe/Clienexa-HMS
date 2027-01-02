@@ -1,5 +1,5 @@
 export type SubscriptionPlanCode = "MONTHLY" | "YEARLY";
-export type SubscriptionAddonCode = "ICU" | "BED_BOOKING";
+export type SubscriptionAddonCode = "ICU" | "BED_BOOKING" | "OT";
 
 export interface CoreModuleItem {
   code: string;
@@ -16,6 +16,7 @@ export interface SubscriptionPlanConfig {
   durationMonths: number;
   bedBookingAddonPrice: number;
   icuAddonPrice: number;
+  otAddonPrice: number;
   badge?: string;
 }
 
@@ -59,7 +60,7 @@ export const LOCKED_CORE_MODULES: readonly CoreModuleItem[] = [
     code: "BILLING",
     label: "Billing",
     description:
-      "Auto-tailored billing (OPD consultancy, inpatient beds, or ICU transfers)",
+      "Auto-tailored billing (OPD consultancy, inpatient beds, ICU transfers, or OT)",
   },
 ] as const;
 
@@ -76,6 +77,7 @@ export const SUBSCRIPTION_PLANS: Record<
     durationMonths: 1,
     bedBookingAddonPrice: 399,
     icuAddonPrice: 299,
+    otAddonPrice: 499,
   },
   YEARLY: {
     code: "YEARLY",
@@ -86,6 +88,7 @@ export const SUBSCRIPTION_PLANS: Record<
     durationMonths: 12,
     bedBookingAddonPrice: 3999,
     icuAddonPrice: 2999,
+    otAddonPrice: 4999,
     badge: "Best Value",
   },
 };
@@ -108,12 +111,22 @@ export const ICU_ADDON_CONFIG: SubscriptionAddonConfig = {
   yearlyPrice: SUBSCRIPTION_PLANS.YEARLY.icuAddonPrice,
 };
 
+export const OT_ADDON_CONFIG: SubscriptionAddonConfig = {
+  code: "OT",
+  name: "Operation Theater (OT) Module",
+  description:
+    "Unlocks automated OT scheduling with conflict detection, pre-op checklist, exact start/end timestamps, sterilization lock, post-op bed/ICU handoff, and automatic OT billing.",
+  monthlyPrice: SUBSCRIPTION_PLANS.MONTHLY.otAddonPrice,
+  yearlyPrice: SUBSCRIPTION_PLANS.YEARLY.otAddonPrice,
+};
+
 export const SUBSCRIPTION_ADDON_MAP: Record<
   SubscriptionAddonCode,
   SubscriptionAddonConfig
 > = {
   BED_BOOKING: BED_BOOKING_ADDON_CONFIG,
   ICU: ICU_ADDON_CONFIG,
+  OT: OT_ADDON_CONFIG,
 };
 
 export function getBedBookingAddonPrice(planCode: SubscriptionPlanCode): number {
@@ -124,24 +137,33 @@ export function getIcuAddonPrice(planCode: SubscriptionPlanCode): number {
   return SUBSCRIPTION_PLANS[planCode].icuAddonPrice;
 }
 
+export function getOtAddonPrice(planCode: SubscriptionPlanCode): number {
+  return SUBSCRIPTION_PLANS[planCode].otAddonPrice;
+}
+
 export function getAddonPrice(
   planCode: SubscriptionPlanCode,
   addonCode: SubscriptionAddonCode
 ): number {
-  return addonCode === "BED_BOOKING"
-    ? getBedBookingAddonPrice(planCode)
-    : getIcuAddonPrice(planCode);
+  if (addonCode === "BED_BOOKING") return getBedBookingAddonPrice(planCode);
+  if (addonCode === "OT") return getOtAddonPrice(planCode);
+  return getIcuAddonPrice(planCode);
 }
 
 export function calculatePlanTotal(
   planCode: SubscriptionPlanCode,
-  options: { includeBedBooking?: boolean; includeIcu?: boolean } = {}
+  options: {
+    includeBedBooking?: boolean;
+    includeIcu?: boolean;
+    includeOt?: boolean;
+  } = {}
 ): number {
   const plan = SUBSCRIPTION_PLANS[planCode];
   return (
     plan.basePrice +
     (options.includeBedBooking ? plan.bedBookingAddonPrice : 0) +
-    (options.includeIcu ? plan.icuAddonPrice : 0)
+    (options.includeIcu ? plan.icuAddonPrice : 0) +
+    (options.includeOt ? plan.otAddonPrice : 0)
   );
 }
 

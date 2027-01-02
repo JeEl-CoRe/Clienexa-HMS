@@ -5,7 +5,7 @@ import { requireApiRole } from "@/lib/auth/guards";
 import { purchaseSubscriptionAddon } from "@/lib/services/subscriptions";
 
 const addonSchema = z.object({
-  addonCode: z.enum(["BED_BOOKING", "ICU"]),
+  addonCode: z.enum(["BED_BOOKING", "ICU", "OT"]),
 });
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -75,6 +75,15 @@ export async function POST(request: Request): Promise<NextResponse> {
           {
             error:
               "Your hospital was connected without ICU beds. Emergency & ICU features require ICU beds configured on your hospital.",
+          },
+          { status: 400 }
+        );
+      }
+      if (error.message === "HOSPITAL_NO_OT_ROOMS") {
+        return NextResponse.json(
+          {
+            error:
+              "Your hospital was connected without Operation Theater (OT) rooms. OT features require OT rooms configured on your hospital.",
           },
           { status: 400 }
         );

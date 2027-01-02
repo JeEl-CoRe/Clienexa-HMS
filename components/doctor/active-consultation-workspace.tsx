@@ -19,6 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ScheduleSurgeryDialog } from "@/components/ot/schedule-surgery-dialog";
 import type { DoctorAppointmentItem } from "@/lib/services/doctor-appointments";
 import { DOCTOR_REPORT_TYPES } from "@/lib/validators/doctor";
 import { formatWeightDisplay, hasAnyVitals } from "@/lib/vitals";
@@ -148,6 +149,8 @@ export interface ActiveConsultationWorkspaceProps {
   todayIsoDate: string;
   waitingAfterCurrentCount: number;
   hasBedBooking?: boolean;
+  hasOt?: boolean;
+  onOtRequested?: (message: string) => Promise<void>;
   onCompleted: (message: string) => Promise<void>;
 }
 
@@ -156,8 +159,11 @@ export function ActiveConsultationWorkspace({
   todayIsoDate,
   waitingAfterCurrentCount,
   hasBedBooking = true,
+  hasOt = false,
+  onOtRequested,
   onCompleted,
 }: ActiveConsultationWorkspaceProps): React.JSX.Element {
+  const [otDialogOpen, setOtDialogOpen] = React.useState(false);
   // Medical Report state
   const [reportType, setReportType] = React.useState<string>(
     DOCTOR_REPORT_TYPES[0]
@@ -1339,9 +1345,37 @@ export function ActiveConsultationWorkspace({
                 )}
               </button>
             )}
+
+            {hasOt && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setOtDialogOpen(true)}
+                className="inline-flex h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#7C3AED]/35 bg-[#F3E8FF] px-6 text-sm font-bold text-[#6D28D9] shadow-sm transition-all hover:bg-[#E9D5FF] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Activity className="size-4" />
+                Schedule Surgery (OT)
+              </button>
+            )}
           </div>
         </div>
       </section>
+
+      {hasOt && (
+        <ScheduleSurgeryDialog
+          open={otDialogOpen}
+          onOpenChange={setOtDialogOpen}
+          patientId={appointment.patient.id}
+          patientName={appointment.patient.name}
+          appointmentId={appointment.id}
+          defaultProcedure={appointment.reason ?? ""}
+          onSubmitted={async (msg) => {
+            if (onOtRequested) {
+              await onOtRequested(msg);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

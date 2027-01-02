@@ -37,6 +37,7 @@ import {
   BillStatus,
   BillType,
   DiscountType,
+  OtBookingStatus,
   PaymentMode,
   PrescriptionStatus,
   Prisma,
@@ -102,11 +103,12 @@ export interface BillPharmacySummary {
 export interface BillDetailView {
   id: string;
   billNumber: string;
-  billKind: "IPD" | "OPD";
+  billKind: "IPD" | "OPD" | "OT";
   status: PublicBillStatus;
   isLocked: boolean;
   bedBookingId: string | null;
   appointmentId: string | null;
+  otBookingId: string | null;
   admissionNumber: string | null;
   admissionDate: string | null;
   dischargeDate: string | null;
@@ -163,11 +165,12 @@ export interface BillSummaryRow {
 }
 
 export interface PendingBillPatientOption {
-  billKind: "IPD" | "OPD";
+  billKind: "IPD" | "OPD" | "OT";
   bedBookingId: string | null;
   appointmentId: string | null;
+  otBookingId: string | null;
   bookingNumber: string;
-  bookingType: "ROUTINE" | "EMERGENCY" | "OPD";
+  bookingType: "ROUTINE" | "EMERGENCY" | "OPD" | "OT";
   admissionDate: string;
   actualDischargeDate: string | null;
   bedNumber: string;
@@ -215,6 +218,16 @@ const BILL_DETAIL_INCLUDE = {
       appointmentNumber: true,
       scheduledAt: true,
       handledAt: true,
+    },
+  },
+  otBooking: {
+    select: {
+      id: true,
+      otNumber: true,
+      procedureName: true,
+      actualStartAt: true,
+      actualEndAt: true,
+      otRoom: { select: { roomNumber: true, name: true } },
     },
   },
   doctor: {
@@ -274,42 +287,59 @@ function formatBillDetail(
   );
   const pharmacyDue = round2(Math.max(0, pharmacyTotalBilled - pharmacyPaid));
 
-  const isOpdBill = !row.bedBookingId && (Boolean(row.appointmentId) || row.isOutpatientSale);
+  const isOtBill = !row.bedBookingId && Boolean(row.otBookingId);
+  const isOpdBill =
+    !row.bedBookingId &&
+    !isOtBill &&
+    (Boolean(row.appointmentId) || row.isOutpatientSale);
+  const billKind: "IPD" | "OPD" | "OT" = isOtBill
+    ? "OT"
+    : isOpdBill
+      ? "OPD"
+      : "IPD";
 
   return {
     id: row.id,
     billNumber: row.billNumber,
-    billKind: isOpdBill ? "OPD" : "IPD",
+    billKind,
     status: toPublicBillStatus(row.status),
     isLocked: row.isLocked || row.status === BillStatus.FINAL,
     bedBookingId: row.bedBookingId,
     appointmentId: row.appointmentId,
+    otBookingId: row.otBookingId,
     admissionNumber:
       row.admissionNumberSnapshot ??
       row.bedBooking?.bookingNumber ??
+      row.otBooking?.otNumber ??
       row.appointment?.appointmentNumber ??
       null,
     admissionDate: row.admissionDate
       ? row.admissionDate.toISOString()
       : row.bedBooking?.admissionDate
         ? row.bedBooking.admissionDate.toISOString()
-        : row.appointment?.scheduledAt
-          ? row.appointment.scheduledAt.toISOString()
-          : null,
+        : row.otBooking?.actualStartAt
+          ? row.otBooking.actualStartAt.toISOString()
+          : row.appointment?.scheduledAt
+            ? row.appointment.scheduledAt.toISOString()
+            : null,
     dischargeDate: row.dischargeDate
       ? row.dischargeDate.toISOString()
       : row.bedBooking?.actualDischargeDate
         ? row.bedBooking.actualDischargeDate.toISOString()
-        : row.appointment?.handledAt
-          ? row.appointment.handledAt.toISOString()
-          : null,
+        : row.otBooking?.actualEndAt
+          ? row.otBooking.actualEndAt.toISOString()
+          : row.appointment?.handledAt
+            ? row.appointment.handledAt.toISOString()
+            : null,
     bedLabel:
       row.bedLabelSnapshot ??
       (row.bedBooking
         ? `${row.bedBooking.bed.bedNumber} (${row.bedBooking.bed.wardLabel})`
-        : isOpdBill
-          ? "OPD Consultation"
-          : null),
+        : isOtBill
+          ? `OT · ${row.otBooking?.otRoom?.roomNumber ?? "Theater"} (${row.otBooking?.procedureName ?? "Surgery"})`
+          : isOpdBill
+            ? "OPD Consultation"
+            : null),
     doctorName: row.doctorNameSnapshot ?? row.doctor?.user.name ?? null,
     subtotalAmount: num(row.subtotalAmount),
     discountType: row.discountType,
@@ -504,6 +534,178 @@ async function resolveBookingStayChainTx(
   return chain;
 }
 
+async function syncCompletedOtBookingsIntoBillTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    billId: string;
+    hospitalId: string;
+    patientId: string;
+    otBookingId?: string | null;
+    windowStart?: Date | null;
+    windowEnd?: Date | null;
+    gstConfig: GstRatesConfig;
+  }
+): Promise<number> {
+  const otBookings = await tx.otBooking.findMany({
+    where: {
+      hospitalId: params.hospitalId,
+      patientId: params.patientId,
+      status: OtBookingStatus.COMPLETED,
+      ...(params.otBookingId
+        ? { id: params.otBookingId }
+        : params.windowStart
+          ? {
+              actualEndAt: {
+                gte: params.windowStart,
+                ...(params.windowEnd ? { lte: params.windowEnd } : {}),
+              },
+            }
+          : {}),
+    },
+    include: {
+      otRoom: { select: { roomNumber: true, name: true } },
+      doctor: { include: { user: { select: { name: true } } } },
+    },
+    orderBy: { actualStartAt: "asc" },
+  });
+
+  if (otBookings.length === 0) return 0;
+
+  const candidateRefs = otBookings.map((ot) => `auto:otroom:${ot.id}`);
+  const billedElsewhereRows = await tx.billItem.findMany({
+    where: {
+      sourceRef: { in: candidateRefs },
+      billId: { not: params.billId },
+      bill: {
+        hospitalId: params.hospitalId,
+        status: { not: BillStatus.CANCELLED },
+      },
+    },
+    select: { sourceRef: true },
+  });
+  const billedElsewhere = new Set(
+    billedElsewhereRows
+      .map((r) => r.sourceRef)
+      .filter((v): v is string => Boolean(v))
+  );
+
+  let addedOrUpdated = 0;
+
+  for (const ot of otBookings) {
+    const roomRef = `auto:otroom:${ot.id}`;
+    if (billedElsewhere.has(roomRef)) continue;
+
+    const startDate = ot.actualStartAt ?? ot.scheduledStart ?? ot.createdAt;
+    const endDate = ot.actualEndAt ?? ot.scheduledEnd ?? startDate;
+    const startTs = formatHospitalDateTimeWithSeconds(startDate);
+    const endTs = formatHospitalDateTimeWithSeconds(endDate);
+    const roomTag = ot.otRoom?.roomNumber ?? "OT";
+
+    // 1. OT Room / Procedure Charge
+    if (ot.otRoomFee > 0) {
+      const existingRoom = await tx.billItem.findUnique({
+        where: {
+          billId_sourceRef: { billId: params.billId, sourceRef: roomRef },
+        },
+      });
+      if (!existingRoom) {
+        const gst = resolveDefaultGstRate({
+          category: "OT",
+          rate: ot.otRoomFee,
+          config: params.gstConfig,
+        });
+        const amounts = computeLineAmounts(ot.otRoomFee, 1, gst);
+        await tx.billItem.create({
+          data: {
+            billId: params.billId,
+            category: BillChargeCategory.OT,
+            code: "OT-01",
+            itemDate: startDate,
+            particulars: `${ot.procedureName} — ${roomTag} (${startTs} → ${endTs})`,
+            rate: ot.otRoomFee,
+            qty: 1,
+            ...amounts,
+            isAutoGenerated: true,
+            sourceRef: roomRef,
+            sortOrder: 40,
+          },
+        });
+        addedOrUpdated += 1;
+      }
+    }
+
+    // 2. Surgeon Fee (if specified)
+    if (ot.surgeonFee > 0) {
+      const surgRef = `auto:otsurg:${ot.id}`;
+      const existingSurg = await tx.billItem.findUnique({
+        where: {
+          billId_sourceRef: { billId: params.billId, sourceRef: surgRef },
+        },
+      });
+      if (!existingSurg) {
+        const gst = resolveDefaultGstRate({
+          category: "DOCTOR_FEE",
+          rate: ot.surgeonFee,
+          config: params.gstConfig,
+        });
+        const amounts = computeLineAmounts(ot.surgeonFee, 1, gst);
+        await tx.billItem.create({
+          data: {
+            billId: params.billId,
+            category: BillChargeCategory.DOCTOR_FEE,
+            code: "DOC-OT",
+            itemDate: startDate,
+            particulars: `Surgeon Fee — ${ot.procedureName} (${ot.doctor.user.name})`,
+            rate: ot.surgeonFee,
+            qty: 1,
+            ...amounts,
+            isAutoGenerated: true,
+            sourceRef: surgRef,
+            sortOrder: 41,
+          },
+        });
+        addedOrUpdated += 1;
+      }
+    }
+
+    // 3. Anesthetist Fee (if specified)
+    if (ot.anesthetistFee > 0) {
+      const anesRef = `auto:otanes:${ot.id}`;
+      const existingAnes = await tx.billItem.findUnique({
+        where: {
+          billId_sourceRef: { billId: params.billId, sourceRef: anesRef },
+        },
+      });
+      if (!existingAnes) {
+        const gst = resolveDefaultGstRate({
+          category: "OT",
+          rate: ot.anesthetistFee,
+          config: params.gstConfig,
+        });
+        const amounts = computeLineAmounts(ot.anesthetistFee, 1, gst);
+        await tx.billItem.create({
+          data: {
+            billId: params.billId,
+            category: BillChargeCategory.OT,
+            code: "OT-AN",
+            itemDate: startDate,
+            particulars: `Anesthetist Fee — ${ot.anesthetistName || "OT Anesthesia"} (${ot.procedureName})`,
+            rate: ot.anesthetistFee,
+            qty: 1,
+            ...amounts,
+            isAutoGenerated: true,
+            sourceRef: anesRef,
+            sortOrder: 42,
+          },
+        });
+        addedOrUpdated += 1;
+      }
+    }
+  }
+
+  return addedOrUpdated;
+}
+
 async function autoSyncChargesIntoBill(
   tx: Prisma.TransactionClient,
   params: {
@@ -512,6 +714,7 @@ async function autoSyncChargesIntoBill(
     patientId: string;
     bedBookingId: string | null;
     appointmentId?: string | null;
+    otBookingId?: string | null;
     isOutpatientSale: boolean;
     actorUserId: string;
     gstConfig: GstRatesConfig;
@@ -525,8 +728,44 @@ async function autoSyncChargesIntoBill(
   let admissionWindowStart: Date | null = null;
   let admissionWindowEnd: Date | null = null;
 
-  // OPD-only consultation billing: Doctor Consultancy Fee (DUE) + dispensed pharmacy (Paid View-Only)
-  if (!params.bedBookingId && params.appointmentId) {
+  // Standalone Day-Care OT Billing (when OT completed without an inpatient bed stay)
+  if (!params.bedBookingId && params.otBookingId) {
+    const ot = await tx.otBooking.findFirst({
+      where: {
+        id: params.otBookingId,
+        hospitalId: params.hospitalId,
+      },
+      include: {
+        otRoom: { select: { roomNumber: true, name: true } },
+        doctor: { include: { user: { select: { name: true } } } },
+      },
+    });
+    if (ot) {
+      const startDate = ot.actualStartAt ?? ot.scheduledStart ?? ot.createdAt;
+      const endDate = ot.actualEndAt ?? ot.scheduledEnd ?? startDate;
+      admissionWindowStart = new Date(startDate.getTime() - 24 * 60 * 60 * 1000);
+      admissionWindowEnd = new Date(endDate.getTime() + 24 * 60 * 60 * 1000);
+
+      await tx.bill.update({
+        where: { id: params.billId },
+        data: {
+          bedLabelSnapshot: `OT · ${ot.otRoom?.roomNumber ?? "Theater"} (${ot.procedureName})`,
+          admissionDate: startDate,
+          dischargeDate: endDate,
+          doctor: { connect: { id: ot.doctorId } },
+          doctorNameSnapshot: ot.doctor.user.name,
+        },
+      });
+
+      addedOrUpdated += await syncCompletedOtBookingsIntoBillTx(tx, {
+        billId: params.billId,
+        hospitalId: params.hospitalId,
+        patientId: params.patientId,
+        otBookingId: ot.id,
+        gstConfig: params.gstConfig,
+      });
+    }
+  } else if (!params.bedBookingId && params.appointmentId) {
     const appt = await tx.appointment.findFirst({
       where: {
         id: params.appointmentId,
@@ -982,6 +1221,9 @@ async function autoSyncChargesIntoBill(
         },
         select: { id: true, title: true, reportType: true, recordedAt: true },
       });
+      const subForAutoSync = await getHospitalSubscriptionState(
+        params.hospitalId
+      );
       for (const report of reports) {
         const repRef = `auto:rep:${report.id}`;
         const existingRep = await tx.billItem.findUnique({
@@ -992,9 +1234,10 @@ async function autoSyncChargesIntoBill(
         if (!existingRep && params.defaultLabRate > 0) {
           const upper = `${report.title} ${report.reportType}`.toUpperCase();
           const isOt =
-            upper.includes("SURGERY") ||
-            upper.includes("OPERATION") ||
-            upper.includes("OT ");
+            subForAutoSync.hasOt &&
+            (upper.includes("SURGERY") ||
+              upper.includes("OPERATION") ||
+              upper.includes("OT "));
           const cat: BillChargeCategoryType = isOt ? "OT" : "LAB";
           const gst = resolveDefaultGstRate({
             category: cat,
@@ -1020,6 +1263,16 @@ async function autoSyncChargesIntoBill(
           addedOrUpdated += 1;
         }
       }
+
+      // 4b. Auto-sync any completed Operation Theater surgeries performed during this stay
+      addedOrUpdated += await syncCompletedOtBookingsIntoBillTx(tx, {
+        billId: params.billId,
+        hospitalId: params.hospitalId,
+        patientId: params.patientId,
+        windowStart: admissionWindowStart,
+        windowEnd: admissionWindowEnd,
+        gstConfig: params.gstConfig,
+      });
     }
   }
 
@@ -1620,8 +1873,207 @@ export async function ensurePendingBillForOpdAppointmentTx(
 }
 
 /**
+ * Creates (if missing) or updates a PENDING bill for a standalone COMPLETED
+ * Operation Theater (day-care) surgery when the patient is not in an active bed.
+ */
+export async function ensurePendingBillForOtBookingTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    hospitalId: string;
+    otBookingId: string;
+    actorUserId: string;
+  }
+): Promise<string | null> {
+  const ot = await tx.otBooking.findFirst({
+    where: {
+      id: params.otBookingId,
+      hospitalId: params.hospitalId,
+    },
+    include: {
+      otRoom: { select: { roomNumber: true, name: true } },
+      doctor: { include: { user: { select: { name: true } } } },
+      hospital: {
+        select: {
+          name: true,
+          addressLine: true,
+          area: true,
+          city: true,
+          state: true,
+          postalCode: true,
+          phone: true,
+          email: true,
+          licenseNumber: true,
+        },
+      },
+    },
+  });
+  if (!ot || ot.status !== OtBookingStatus.COMPLETED) return null;
+
+  const settingRow = await tx.billSetting.findUnique({
+    where: { hospitalId: params.hospitalId },
+  });
+  const fallbackGst: GstRatesConfig = settingRow
+    ? {
+        roomGstThreshold: settingRow.roomGstThreshold,
+        consultationGstRate: num(settingRow.consultationGstRate),
+        testsGstRate: num(settingRow.testsGstRate),
+        nursingGstRate: num(settingRow.nursingGstRate),
+        otGstRate: num(settingRow.otGstRate),
+        icuRoomGstRate: num(settingRow.icuRoomGstRate),
+        standardRoomGstOverThresholdRate: num(
+          settingRow.standardRoomGstOverThresholdRate
+        ),
+        inpatientPharmacyGstRate: num(settingRow.inpatientPharmacyGstRate),
+        outpatientMedicineGstDefaultRate: num(
+          settingRow.outpatientMedicineGstDefaultRate
+        ),
+        cosmeticGstRate: num(settingRow.cosmeticGstRate),
+      }
+    : DEFAULT_GST_RATES;
+
+  const existing = await tx.bill.findFirst({
+    where: {
+      hospitalId: params.hospitalId,
+      otBookingId: ot.id,
+      status: { in: [BillStatus.PROVISIONAL, BillStatus.FINAL] },
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      status: true,
+      isLocked: true,
+      gstConfigSnapshot: true,
+    },
+  });
+
+  if (existing) {
+    if (!existing.isLocked && existing.status === BillStatus.PROVISIONAL) {
+      const gstConfig: GstRatesConfig =
+        existing.gstConfigSnapshot &&
+        typeof existing.gstConfigSnapshot === "object"
+          ? {
+              ...fallbackGst,
+              ...(existing.gstConfigSnapshot as Partial<GstRatesConfig>),
+            }
+          : fallbackGst;
+      await autoSyncChargesIntoBill(tx, {
+        billId: existing.id,
+        hospitalId: params.hospitalId,
+        patientId: ot.patientId,
+        bedBookingId: null,
+        otBookingId: ot.id,
+        isOutpatientSale: false,
+        actorUserId: params.actorUserId,
+        gstConfig,
+        nursingRatePerDay: 0,
+        defaultConsultationFee: settingRow?.defaultConsultationFee ?? 500,
+        defaultLabRate: 0,
+        defaultMedicinePrice: settingRow?.defaultMedicinePrice ?? 120,
+      });
+      await recalculateAndPersistBillTotals(tx, existing.id);
+    }
+    return existing.id;
+  }
+
+  const fallbackHospitalAddress = [
+    ot.hospital.addressLine,
+    ot.hospital.area,
+    ot.hospital.city,
+    ot.hospital.state,
+    ot.hospital.postalCode,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const hospitalSnapshot: BillHospitalSnapshot = {
+    logoUrl: settingRow?.logoUrl ?? null,
+    signatureUrl: settingRow?.signatureUrl ?? null,
+    hospitalName: settingRow?.hospitalName ?? ot.hospital.name,
+    address: settingRow?.address ?? fallbackHospitalAddress,
+    phone: settingRow?.phone ?? ot.hospital.phone,
+    email: settingRow?.email ?? ot.hospital.email ?? "",
+    regNo: settingRow?.regNo ?? ot.hospital.licenseNumber ?? "",
+    gstin: settingRow?.gstin ?? "",
+    bankName: settingRow?.bankName ?? "",
+    bankAccountName: settingRow?.bankAccountName ?? "",
+    bankAccountNo: settingRow?.bankAccountNo ?? "",
+    bankIfsc: settingRow?.bankIfsc ?? "",
+    upiId: settingRow?.upiId ?? "",
+    terms: settingRow?.terms ?? "",
+    footerNote:
+      settingRow?.footerNote ??
+      "Thank you for choosing our hospital. Wishing you a speedy recovery.",
+  };
+
+  const year = new Date().getUTCFullYear();
+  const updatedSetting = await tx.billSetting.upsert({
+    where: { hospitalId: params.hospitalId },
+    create: {
+      hospitalId: params.hospitalId,
+      hospitalName: hospitalSnapshot.hospitalName,
+      address: hospitalSnapshot.address,
+      phone: hospitalSnapshot.phone,
+      email: hospitalSnapshot.email || null,
+      billPrefix: settingRow?.billPrefix ?? "INV",
+      nextBillSeq: 2,
+    },
+    update: {
+      nextBillSeq: { increment: 1 },
+    },
+    select: { billPrefix: true, nextBillSeq: true },
+  });
+  const seq = Math.max(1, updatedSetting.nextBillSeq - 1);
+  const billNumber = `${updatedSetting.billPrefix}-${year}-${String(seq).padStart(4, "0")}`;
+
+  const startDate = ot.actualStartAt ?? ot.scheduledStart ?? ot.createdAt;
+  const endDate = ot.actualEndAt ?? ot.scheduledEnd ?? startDate;
+
+  const created = await tx.bill.create({
+    data: {
+      billNumber,
+      hospitalId: params.hospitalId,
+      patientId: ot.patientId,
+      bedBookingId: null,
+      otBookingId: ot.id,
+      doctorId: ot.doctorId,
+      billType: BillType.PROVISIONAL,
+      status: BillStatus.PROVISIONAL,
+      isLocked: false,
+      isOutpatientSale: false,
+      admissionNumberSnapshot: ot.otNumber,
+      admissionDate: startDate,
+      dischargeDate: endDate,
+      bedLabelSnapshot: `OT · ${ot.otRoom?.roomNumber ?? "Theater"} (${ot.procedureName})`,
+      doctorNameSnapshot: ot.doctor.user.name,
+      hospitalSnapshot: hospitalSnapshot as unknown as Prisma.InputJsonValue,
+      gstConfigSnapshot: fallbackGst as unknown as Prisma.InputJsonValue,
+      createdById: params.actorUserId,
+    },
+    select: { id: true },
+  });
+
+  await autoSyncChargesIntoBill(tx, {
+    billId: created.id,
+    hospitalId: params.hospitalId,
+    patientId: ot.patientId,
+    bedBookingId: null,
+    otBookingId: ot.id,
+    isOutpatientSale: false,
+    actorUserId: params.actorUserId,
+    gstConfig: fallbackGst,
+    nursingRatePerDay: 0,
+    defaultConsultationFee: settingRow?.defaultConsultationFee ?? 500,
+    defaultLabRate: 0,
+    defaultMedicinePrice: settingRow?.defaultMedicinePrice ?? 120,
+  });
+
+  await recalculateAndPersistBillTotals(tx, created.id);
+  return created.id;
+}
+
+/**
  * Syncs newly dispensed pharmacy orders into a patient's open PENDING bill (discharged
- * IPD bill or open OPD consultation bill). Never creates mid-stay bills while admitted.
+ * IPD bill, standalone OT bill, or open OPD consultation bill). Never creates mid-stay bills while admitted.
  */
 export async function syncOpenInpatientBillForPatientTx(
   tx: Prisma.TransactionClient,
@@ -1646,6 +2098,7 @@ export async function syncOpenInpatientBillForPatientTx(
         id: true,
         bedBookingId: true,
         appointmentId: true,
+        otBookingId: true,
         isOutpatientSale: true,
         gstConfigSnapshot: true,
       },
@@ -1655,7 +2108,7 @@ export async function syncOpenInpatientBillForPatientTx(
         hospitalId: params.hospitalId,
         patientId: params.patientId,
         bedBookingId: null,
-        appointmentId: { not: null },
+        OR: [{ otBookingId: { not: null } }, { appointmentId: { not: null } }],
         status: BillStatus.PROVISIONAL,
         isLocked: false,
       },
@@ -1664,6 +2117,7 @@ export async function syncOpenInpatientBillForPatientTx(
         id: true,
         bedBookingId: true,
         appointmentId: true,
+        otBookingId: true,
         isOutpatientSale: true,
         gstConfigSnapshot: true,
       },
@@ -1707,6 +2161,7 @@ export async function syncOpenInpatientBillForPatientTx(
     patientId: params.patientId,
     bedBookingId: openBill.bedBookingId,
     appointmentId: openBill.appointmentId,
+    otBookingId: openBill.otBookingId,
     isOutpatientSale: openBill.isOutpatientSale,
     actorUserId: params.actorUserId,
     gstConfig,
@@ -1735,8 +2190,9 @@ export async function getReceptionistBillingDashboard(
 
   const includeIpd = sub.hasBedBooking || sub.hasIcu;
   const includeOpd = !sub.hasBedBooking; // OPD_ONLY or ICU_ONLY
+  const includeOt = sub.hasOt;
 
-  // Sync open PENDING bills (discharged IPD + completed OPD depending on hospital mode)
+  // Sync open PENDING bills (discharged IPD, standalone OT, and completed OPD depending on hospital mode)
   const openBills = await prisma.bill.findMany({
     where: {
       hospitalId,
@@ -1751,6 +2207,7 @@ export async function getReceptionistBillingDashboard(
               },
             ]
           : []),
+        ...(includeOt ? [{ otBookingId: { not: null } }] : []),
         ...(includeOpd ? [{ appointmentId: { not: null } }] : []),
       ],
     },
@@ -1759,6 +2216,7 @@ export async function getReceptionistBillingDashboard(
       patientId: true,
       bedBookingId: true,
       appointmentId: true,
+      otBookingId: true,
       isOutpatientSale: true,
       createdById: true,
       gstConfigSnapshot: true,
@@ -1781,6 +2239,7 @@ export async function getReceptionistBillingDashboard(
           patientId: bill.patientId,
           bedBookingId: bill.bedBookingId,
           appointmentId: bill.appointmentId,
+          otBookingId: bill.otBookingId,
           isOutpatientSale: bill.isOutpatientSale,
           actorUserId: bill.createdById,
           gstConfig: billGst,
@@ -1803,90 +2262,143 @@ export async function getReceptionistBillingDashboard(
     ...(sub.hasIcu ? [BedType.ICU] : []),
   ];
 
-  const [dischargedPendingBookings, completedOpdAppointments, paidBillRows] =
-    await Promise.all([
-      includeIpd && allowedWardTypes.length > 0
-        ? prisma.bedBooking.findMany({
-            where: {
+  const [
+    dischargedPendingBookings,
+    completedStandaloneOtBookings,
+    completedOpdAppointments,
+    paidBillRows,
+  ] = await Promise.all([
+    includeIpd && allowedWardTypes.length > 0
+      ? prisma.bedBooking.findMany({
+          where: {
+            hospitalId,
+            status: BedBookingStatus.DISCHARGED,
+            bed: { wardType: { in: allowedWardTypes } },
+            NOT: {
+              bills: { some: { status: BillStatus.FINAL } },
+            },
+          },
+          orderBy: [{ actualDischargeDate: "desc" }, { admissionDate: "desc" }],
+          take: 100,
+          include: {
+            bed: {
+              select: {
+                bedNumber: true,
+                wardType: true,
+                wardLabel: true,
+                pricePerDay: true,
+              },
+            },
+            patient: { select: { id: true, name: true, phone: true } },
+            doctor: { include: { user: { select: { name: true } } } },
+            admissionRequest: {
+              include: {
+                doctor: { include: { user: { select: { name: true } } } },
+              },
+            },
+            bills: {
+              where: { status: BillStatus.PROVISIONAL },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { id: true, billNumber: true },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    includeOt
+      ? prisma.otBooking.findMany({
+          where: {
+            hospitalId,
+            status: OtBookingStatus.COMPLETED,
+            sourceBedBookingId: null,
+            postOpBedBookingId: null,
+            NOT: {
+              bills: { some: { status: BillStatus.FINAL } },
+            },
+          },
+          orderBy: [{ actualEndAt: "desc" }, { createdAt: "desc" }],
+          take: 100,
+          include: {
+            otRoom: { select: { roomNumber: true, name: true } },
+            patient: { select: { id: true, name: true, phone: true } },
+            doctor: { include: { user: { select: { name: true } } } },
+            bills: {
+              where: { status: BillStatus.PROVISIONAL },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { id: true, billNumber: true },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    includeOpd
+      ? prisma.appointment.findMany({
+          where: {
+            hospitalId,
+            type: AppointmentType.DOCTOR,
+            status: AppointmentStatus.COMPLETED,
+            NOT: {
+              bills: { some: { status: BillStatus.FINAL } },
+            },
+          },
+          orderBy: [{ handledAt: "desc" }, { scheduledAt: "desc" }],
+          take: 100,
+          include: {
+            patient: { select: { id: true, name: true, phone: true } },
+            doctor: {
+              include: { user: { select: { name: true } } },
+            },
+            bills: {
+              where: { status: BillStatus.PROVISIONAL },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { id: true, billNumber: true },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    // Recent Bills: strictly PAID bills ONLY
+    prisma.bill.findMany({
+      where: {
+        hospitalId,
+        status: BillStatus.FINAL,
+      },
+      orderBy: [{ finalizedAt: "desc" }, { updatedAt: "desc" }],
+      take: 100,
+      include: {
+        patient: { select: { name: true } },
+      },
+    }),
+  ]);
+
+  // Filter out any standalone OT booking already billed inside an IPD bill
+  const otRefs = completedStandaloneOtBookings.map((o) => `auto:otroom:${o.id}`);
+  const billedOtInIpdRows =
+    otRefs.length > 0
+      ? await prisma.billItem.findMany({
+          where: {
+            sourceRef: { in: otRefs },
+            bill: {
               hospitalId,
-              status: BedBookingStatus.DISCHARGED,
-              bed: { wardType: { in: allowedWardTypes } },
-              NOT: {
-                bills: { some: { status: BillStatus.FINAL } },
-              },
+              bedBookingId: { not: null },
+              status: { not: BillStatus.CANCELLED },
             },
-            orderBy: [{ actualDischargeDate: "desc" }, { admissionDate: "desc" }],
-            take: 100,
-            include: {
-              bed: {
-                select: {
-                  bedNumber: true,
-                  wardType: true,
-                  wardLabel: true,
-                  pricePerDay: true,
-                },
-              },
-              patient: { select: { id: true, name: true, phone: true } },
-              doctor: { include: { user: { select: { name: true } } } },
-              admissionRequest: {
-                include: {
-                  doctor: { include: { user: { select: { name: true } } } },
-                },
-              },
-              bills: {
-                where: { status: BillStatus.PROVISIONAL },
-                orderBy: { createdAt: "desc" },
-                take: 1,
-                select: { id: true, billNumber: true },
-              },
-            },
-          })
-        : Promise.resolve([]),
-      includeOpd
-        ? prisma.appointment.findMany({
-            where: {
-              hospitalId,
-              type: AppointmentType.DOCTOR,
-              status: AppointmentStatus.COMPLETED,
-              NOT: {
-                bills: { some: { status: BillStatus.FINAL } },
-              },
-            },
-            orderBy: [{ handledAt: "desc" }, { scheduledAt: "desc" }],
-            take: 100,
-            include: {
-              patient: { select: { id: true, name: true, phone: true } },
-              doctor: {
-                include: { user: { select: { name: true } } },
-              },
-              bills: {
-                where: { status: BillStatus.PROVISIONAL },
-                orderBy: { createdAt: "desc" },
-                take: 1,
-                select: { id: true, billNumber: true },
-              },
-            },
-          })
-        : Promise.resolve([]),
-      // Recent Bills: strictly PAID bills ONLY
-      prisma.bill.findMany({
-        where: {
-          hospitalId,
-          status: BillStatus.FINAL,
-        },
-        orderBy: [{ finalizedAt: "desc" }, { updatedAt: "desc" }],
-        take: 100,
-        include: {
-          patient: { select: { name: true } },
-        },
-      }),
-    ]);
+          },
+          select: { sourceRef: true },
+        })
+      : [];
+  const billedOtInIpd = new Set(
+    billedOtInIpdRows
+      .map((r) => r.sourceRef)
+      .filter((v): v is string => Boolean(v))
+  );
 
   const ipdPending: PendingBillPatientOption[] = dischargedPendingBookings.map(
     (b) => ({
       billKind: "IPD",
       bedBookingId: b.id,
       appointmentId: null,
+      otBookingId: null,
       bookingNumber: b.bookingNumber,
       bookingType: b.bookingType,
       admissionDate: b.admissionDate.toISOString(),
@@ -1910,11 +2422,44 @@ export async function getReceptionistBillingDashboard(
     })
   );
 
+  const otPending: PendingBillPatientOption[] = completedStandaloneOtBookings
+    .filter((o) => !billedOtInIpd.has(`auto:otroom:${o.id}`))
+    .map((o) => ({
+      billKind: "OT",
+      bedBookingId: null,
+      appointmentId: null,
+      otBookingId: o.id,
+      bookingNumber: o.otNumber,
+      bookingType: "OT",
+      admissionDate: (
+        o.actualStartAt ??
+        o.scheduledStart ??
+        o.createdAt
+      ).toISOString(),
+      actualDischargeDate: (
+        o.actualEndAt ??
+        o.scheduledEnd ??
+        o.updatedAt
+      ).toISOString(),
+      bedNumber: o.otRoom?.roomNumber ?? "OT",
+      wardType: "OT",
+      wardLabel: o.procedureName,
+      pricePerDay: o.otRoomFee + o.surgeonFee + o.anesthetistFee,
+      patientId: o.patient.id,
+      patientName: o.patient.name,
+      patientPhone: o.patient.phone,
+      doctorName: o.doctor.user.name,
+      existingBillId: o.bills[0]?.id ?? null,
+      existingBillNumber: o.bills[0]?.billNumber ?? null,
+      existingBillStatus: o.bills[0] ? "PENDING" : null,
+    }));
+
   const opdPending: PendingBillPatientOption[] = completedOpdAppointments.map(
     (a) => ({
       billKind: "OPD",
       bedBookingId: null,
       appointmentId: a.id,
+      otBookingId: null,
       bookingNumber: a.appointmentNumber,
       bookingType: "OPD",
       admissionDate: a.scheduledAt.toISOString(),
@@ -1936,7 +2481,7 @@ export async function getReceptionistBillingDashboard(
   );
 
   return {
-    pendingPatients: [...ipdPending, ...opdPending],
+    pendingPatients: [...ipdPending, ...otPending, ...opdPending],
     paidBills: paidBillRows.map((bill) => ({
       id: bill.id,
       billNumber: bill.billNumber,
@@ -1969,6 +2514,7 @@ export async function getHospitalBillDetail(params: {
       patientId: true,
       bedBookingId: true,
       appointmentId: true,
+      otBookingId: true,
       isOutpatientSale: true,
       createdById: true,
       gstConfigSnapshot: true,
@@ -1976,7 +2522,7 @@ export async function getHospitalBillDetail(params: {
   });
   if (!existingMeta) return null;
 
-  // Always keep unlocked PROVISIONAL bills synced live (Day 2+ stay charges, ICU transfers, Consultancy Fee, Pharmacy dispatch)
+  // Always keep unlocked PROVISIONAL bills synced live (Day 2+ stay charges, ICU transfers, OT, Consultancy Fee, Pharmacy dispatch)
   if (!existingMeta.isLocked && existingMeta.status === BillStatus.PROVISIONAL) {
     const fallbackGst = extractGstConfig(settings);
     const gstConfig: GstRatesConfig =
@@ -1994,6 +2540,7 @@ export async function getHospitalBillDetail(params: {
         patientId: existingMeta.patientId,
         bedBookingId: existingMeta.bedBookingId,
         appointmentId: existingMeta.appointmentId,
+        otBookingId: existingMeta.otBookingId,
         isOutpatientSale: existingMeta.isOutpatientSale,
         actorUserId: existingMeta.createdById,
         gstConfig,
@@ -2026,6 +2573,7 @@ export async function createOrOpenHospitalBill(params: {
   actorUserId: string;
   bedBookingId?: string;
   appointmentId?: string;
+  otBookingId?: string;
   notes?: string;
 }): Promise<BillDetailView> {
   const [settings, sub] = await Promise.all([
@@ -2034,6 +2582,27 @@ export async function createOrOpenHospitalBill(params: {
   ]);
   const hospitalSnapshot = extractHospitalSnapshot(settings);
   const gstConfig = extractGstConfig(settings);
+
+  if (params.otBookingId && !params.bedBookingId && !params.appointmentId) {
+    if (!sub.hasOt) {
+      throw new Error("OT_MODULE_LOCKED");
+    }
+    const billId = await prisma.$transaction(async (tx) => {
+      const ensured = await ensurePendingBillForOtBookingTx(tx, {
+        hospitalId: params.hospitalId,
+        otBookingId: params.otBookingId!,
+        actorUserId: params.actorUserId,
+      });
+      if (!ensured) throw new Error("OT_BOOKING_NOT_COMPLETED");
+      return ensured;
+    });
+    const detail = await getHospitalBillDetail({
+      billId,
+      hospitalId: params.hospitalId,
+    });
+    if (!detail) throw new Error("BILL_NOT_FOUND");
+    return detail;
+  }
 
   if (params.appointmentId && !params.bedBookingId) {
     if (sub.hasBedBooking) {
@@ -2219,6 +2788,7 @@ export async function syncBillAutoCharges(params: {
         patientId: true,
         bedBookingId: true,
         appointmentId: true,
+        otBookingId: true,
         isOutpatientSale: true,
         gstConfigSnapshot: true,
       },
@@ -2242,6 +2812,7 @@ export async function syncBillAutoCharges(params: {
       patientId: bill.patientId,
       bedBookingId: bill.bedBookingId,
       appointmentId: bill.appointmentId,
+      otBookingId: bill.otBookingId,
       isOutpatientSale: bill.isOutpatientSale,
       actorUserId: params.actorUserId,
       gstConfig,
@@ -2325,7 +2896,10 @@ export async function addBillLineItem(params: {
   if (params.input.category === "BED" && !isIcuTerm && !sub.hasBedBooking) {
     throw new Error("BED_BOOKING_MODULE_LOCKED");
   }
-  if (sub.billingMode === "OPD_ONLY") {
+  if (params.input.category === "OT" && !sub.hasOt) {
+    throw new Error("OT_MODULE_LOCKED");
+  }
+  if (sub.billingMode === "OPD_ONLY" && !sub.hasOt) {
     throw new Error("OPD_BILLING_ONLY");
   }
 
@@ -2431,8 +3005,12 @@ export async function updateBillLineItem(params: {
   if (params.input.category === "BED" && !incomingIcu && !sub.hasBedBooking) {
     throw new Error("BED_BOOKING_MODULE_LOCKED");
   }
+  if (params.input.category === "OT" && !sub.hasOt) {
+    throw new Error("OT_MODULE_LOCKED");
+  }
   if (
     sub.billingMode === "OPD_ONLY" &&
+    !sub.hasOt &&
     params.input.category !== undefined &&
     params.input.category !== "DOCTOR_FEE"
   ) {
@@ -2488,6 +3066,12 @@ export async function updateBillLineItem(params: {
       containsIcuBillingTerm(nextParticulars) || containsIcuBillingTerm(nextCode);
     if (nextCategory === "BED" && !nextIsIcu && !sub.hasBedBooking) {
       throw new Error("BED_BOOKING_MODULE_LOCKED");
+    }
+    if (
+      (existing.category === BillChargeCategory.OT || nextCategory === "OT") &&
+      !sub.hasOt
+    ) {
+      throw new Error("OT_MODULE_LOCKED");
     }
 
     const nextRate = params.input.rate ?? num(existing.rate);

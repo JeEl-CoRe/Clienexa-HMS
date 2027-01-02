@@ -7,6 +7,7 @@ import type { ValidatedLicenseImage } from "@/lib/validators/license-image";
 import {
   BedStatus,
   HospitalApprovalStatus,
+  OtRoomStatus,
 } from "@/lib/generated/prisma/client";
 
 export interface SubmittedHospitalApplication {
@@ -155,6 +156,23 @@ export async function submitHospitalForReview(
   if (physicalBedRows.length > 0) {
     await prisma.hospitalBed.createMany({
       data: physicalBedRows,
+      skipDuplicates: true,
+    });
+  }
+
+  // Create Operation Theater rooms when configured (> 0)
+  const otCount = Math.max(0, input.otRoomCount ?? 0);
+  if (otCount > 0) {
+    const otRows = Array.from({ length: otCount }, (_, idx) => ({
+      hospitalId: hospital.id,
+      roomNumber: `OT-${String(idx + 1).padStart(2, "0")}`,
+      name: `Operation Theater ${idx + 1}`,
+      baseRate: input.otBaseRate ?? 15000,
+      sterilizationMinutes: input.otSterilizationMinutes ?? 30,
+      status: OtRoomStatus.AVAILABLE,
+    }));
+    await prisma.otRoom.createMany({
+      data: otRows,
       skipDuplicates: true,
     });
   }

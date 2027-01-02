@@ -50,6 +50,7 @@ interface BillingWorkspaceProps {
   billingMode?: HospitalBillingMode;
   hasBedBooking?: boolean;
   hasIcu?: boolean;
+  hasOt?: boolean;
 }
 
 const MANUAL_BILL_CATEGORIES = BILL_CATEGORY_ORDER.filter(
@@ -65,8 +66,9 @@ export function BillingWorkspace({
   billingMode = "IPD_BED_AND_ICU",
   hasBedBooking = true,
   hasIcu = true,
+  hasOt = false,
 }: BillingWorkspaceProps): React.JSX.Element {
-  const isOpdOnlyHospital = billingMode === "OPD_ONLY";
+  const isOpdOnlyHospital = billingMode === "OPD_ONLY" && !hasOt;
   const router = useRouter();
   const [pendingPatients, setPendingPatients] =
     React.useState<PendingBillPatientOption[]>(initialPending);
@@ -128,9 +130,10 @@ export function BillingWorkspace({
     () =>
       MANUAL_BILL_CATEGORIES.filter((c) => {
         if (c.category === "BED" && !hasBedBooking && !hasIcu) return false;
+        if (c.category === "OT" && !hasOt) return false;
         return true;
       }),
-    [hasBedBooking, hasIcu]
+    [hasBedBooking, hasIcu, hasOt]
   );
 
   const refreshDashboard = React.useCallback(async (): Promise<void> => {
@@ -183,9 +186,11 @@ export function BillingWorkspace({
     setLoadingBill(true);
     try {
       const payload =
-        target.billKind === "OPD" && target.appointmentId
-          ? { appointmentId: target.appointmentId }
-          : { bedBookingId: target.bedBookingId };
+        target.billKind === "OT" && target.otBookingId
+          ? { otBookingId: target.otBookingId }
+          : target.billKind === "OPD" && target.appointmentId
+            ? { appointmentId: target.appointmentId }
+            : { bedBookingId: target.bedBookingId };
       const res = await fetch("/api/receptionist/bills", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -610,13 +615,17 @@ export function BillingWorkspace({
               <div className="space-y-2">
                 {pendingPatients.map((adm) => {
                   const key =
-                    adm.billKind === "OPD"
-                      ? `opd:${adm.appointmentId}`
-                      : `ipd:${adm.bedBookingId}`;
+                    adm.billKind === "OT"
+                      ? `ot:${adm.otBookingId}`
+                      : adm.billKind === "OPD"
+                        ? `opd:${adm.appointmentId}`
+                        : `ipd:${adm.bedBookingId}`;
                   const isActive =
-                    adm.billKind === "OPD"
-                      ? selectedBill?.appointmentId === adm.appointmentId
-                      : selectedBill?.bedBookingId === adm.bedBookingId;
+                    adm.billKind === "OT"
+                      ? selectedBill?.otBookingId === adm.otBookingId
+                      : adm.billKind === "OPD"
+                        ? selectedBill?.appointmentId === adm.appointmentId
+                        : selectedBill?.bedBookingId === adm.bedBookingId;
                   return (
                     <button
                       key={key}
@@ -634,11 +643,13 @@ export function BillingWorkspace({
                         </span>
                         <div className="flex shrink-0 items-center gap-1">
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[9px] font-bold text-[#334155]">
-                            {adm.billKind === "OPD"
-                              ? "OPD"
-                              : adm.wardType === "ICU"
-                                ? "ICU"
-                                : "BED"}
+                            {adm.billKind === "OT"
+                              ? "OT"
+                              : adm.billKind === "OPD"
+                                ? "OPD"
+                                : adm.wardType === "ICU"
+                                  ? "ICU"
+                                  : "BED"}
                           </span>
                           <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-900">
                             PENDING
@@ -654,7 +665,7 @@ export function BillingWorkspace({
                       <p className="mt-1 font-mono text-[10px] text-[#00685F]">
                         {adm.existingBillNumber ?? adm.bookingNumber}
                         {adm.actualDischargeDate
-                          ? ` · ${adm.billKind === "OPD" ? "Visited" : "Discharged"} ${new Date(
+                          ? ` · ${adm.billKind === "OT" ? "Surgery" : adm.billKind === "OPD" ? "Visited" : "Discharged"} ${new Date(
                               adm.actualDischargeDate
                             ).toLocaleDateString("en-IN", {
                               day: "2-digit",
@@ -760,10 +771,17 @@ export function BillingWorkspace({
                     <p className="text-xs text-[#475569]">
                       {selectedBill.billKind === "OPD"
                         ? "OPD Consultation"
-                        : selectedBill.bedLabel ?? "Inpatient"}{" "}
+                        : selectedBill.bedLabel ??
+                          (selectedBill.billKind === "OT"
+                            ? "Operation Theater"
+                            : "Inpatient")}{" "}
                       · Doctor: {selectedBill.doctorName ?? "—"} ·{" "}
-                      {selectedBill.billKind === "OPD" ? "Visit" : "Admission"}:{" "}
-                      {selectedBill.admissionNumber ?? "—"}
+                      {selectedBill.billKind === "OT"
+                        ? "OT Ref"
+                        : selectedBill.billKind === "OPD"
+                          ? "Visit"
+                          : "Admission"}
+                      : {selectedBill.admissionNumber ?? "—"}
                     </p>
                   </div>
 

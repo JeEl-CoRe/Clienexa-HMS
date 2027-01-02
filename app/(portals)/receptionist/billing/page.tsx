@@ -30,6 +30,7 @@ async function BillingContent(): Promise<React.JSX.Element> {
       billingMode={sub.billingMode}
       hasBedBooking={sub.hasBedBooking}
       hasIcu={sub.hasIcu}
+      hasOt={sub.hasOt}
     />
   );
 }

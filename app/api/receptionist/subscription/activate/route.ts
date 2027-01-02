@@ -8,6 +8,7 @@ const activateSchema = z.object({
   planCode: z.enum(["MONTHLY", "YEARLY"]),
   includeBedBooking: z.boolean().default(false),
   includeIcu: z.boolean().default(false),
+  includeOt: z.boolean().default(false),
 });
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -52,6 +53,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       planCode: parsed.data.planCode,
       includeBedBooking: parsed.data.includeBedBooking,
       includeIcu: parsed.data.includeIcu,
+      includeOt: parsed.data.includeOt,
     });
     return NextResponse.json({ subscription }, { status: 200 });
   } catch (error: unknown) {
@@ -70,6 +72,15 @@ export async function POST(request: Request): Promise<NextResponse> {
           {
             error:
               "Your hospital was connected without ICU beds. Emergency & ICU features require ICU beds configured on your hospital.",
+          },
+          { status: 400 }
+        );
+      }
+      if (error.message === "HOSPITAL_NO_OT_ROOMS") {
+        return NextResponse.json(
+          {
+            error:
+              "Your hospital was connected without Operation Theater (OT) rooms. Operation Theater features require OT rooms configured on your hospital.",
           },
           { status: 400 }
         );
