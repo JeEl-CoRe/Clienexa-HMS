@@ -61,7 +61,7 @@ export function BillSettingsWorkspace({
     setSuccessMsg(null);
     setSaving(true);
     try {
-      const res = await fetch("/api/receptionist/bill-settings", {
+      const res = await fetch("/api/hospital/bill-settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -130,7 +130,7 @@ export function BillSettingsWorkspace({
       const fd = new FormData();
       fd.append("kind", kind);
       fd.append("file", file);
-      const res = await fetch("/api/receptionist/bill-settings/upload", {
+      const res = await fetch("/api/hospital/bill-settings/upload", {
         method: "POST",
         body: fd,
       });
@@ -362,18 +362,18 @@ export function BillSettingsWorkspace({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href="/receptionist/subscription"
+            href="/hospital/plan"
             className="glass-btn-secondary h-9 px-4 text-xs"
           >
             <CreditCard className="size-3.5 text-[#00685F]" />
-            My Subscription
+            My Plan
           </Link>
           <Link
-            href="/receptionist/billing"
+            href="/hospital"
             className="glass-btn-secondary h-9 px-4 text-xs"
           >
             <ArrowLeft className="size-3.5" />
-            Back to Billing
+            Back to Dashboard
           </Link>
         </div>
       </div>

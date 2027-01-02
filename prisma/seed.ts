@@ -11,6 +11,9 @@ import {
   PrismaClient,
   Role,
   StaffDepartment,
+  SubscriptionAddonCode,
+  SubscriptionPlanCode,
+  SubscriptionStatus,
 } from "../lib/generated/prisma/client";
 
 // Minimal valid 1x1 cyan PNG sample used only for the seeded pending review demo record
@@ -267,8 +270,90 @@ async function main(): Promise<void> {
       });
     }
 
-    // 3. Upsert demo accounts for all 4 roles (default password: Password@123)
+    // 3. Upsert demo accounts for all roles (default password: Password@123)
     const demoPassword = "Password@123";
+
+    const hospitalOwnerUser = await prisma.user.upsert({
+      where: { email: "hospital@mediweb.local" },
+      update: {
+        name: "Apollo Care Owner",
+        phone: "9876543219",
+        role: Role.HOSPITAL,
+        isActive: true,
+      },
+      create: {
+        email: "hospital@mediweb.local",
+        passwordHash: hashPassword(demoPassword),
+        name: "Apollo Care Owner",
+        phone: "9876543219",
+        role: Role.HOSPITAL,
+      },
+    });
+
+    await prisma.hospital.update({
+      where: { id: apolloId },
+      data: { ownerId: hospitalOwnerUser.id },
+    });
+
+    const existingApolloSub = await prisma.subscription.findFirst({
+      where: {
+        hospitalId: apolloId,
+        status: SubscriptionStatus.ACTIVE,
+        expiresAt: { gt: new Date() },
+      },
+      include: { addons: true },
+    });
+
+    if (!existingApolloSub) {
+      const now = new Date();
+      const oneYearLater = new Date(now);
+      oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
+      await prisma.subscription.create({
+        data: {
+          hospitalId: apolloId,
+          ownerUserId: hospitalOwnerUser.id,
+          planCode: SubscriptionPlanCode.YEARLY,
+          status: SubscriptionStatus.ACTIVE,
+          basePrice: 9999,
+          totalPrice: 12998,
+          currency: "INR",
+          startsAt: now,
+          expiresAt: oneYearLater,
+          paymentMode: "DEMO",
+          paymentRef: "SEED-APOLLO-YEARLY-ICU",
+          addons: {
+            create: [
+              {
+                addonCode: SubscriptionAddonCode.ICU,
+                price: 2999,
+                isActive: true,
+                purchasedAt: now,
+              },
+            ],
+          },
+        },
+      });
+    } else if (
+      !existingApolloSub.addons.some(
+        (a) => a.addonCode === SubscriptionAddonCode.ICU && a.isActive
+      )
+    ) {
+      await prisma.subscriptionAddon.upsert({
+        where: {
+          subscriptionId_addonCode: {
+            subscriptionId: existingApolloSub.id,
+            addonCode: SubscriptionAddonCode.ICU,
+          },
+        },
+        update: { isActive: true, price: 2999 },
+        create: {
+          subscriptionId: existingApolloSub.id,
+          addonCode: SubscriptionAddonCode.ICU,
+          price: 2999,
+          isActive: true,
+        },
+      });
+    }
 
     const patientUser = await prisma.user.upsert({
       where: { email: "patient@mediweb.local" },
@@ -708,6 +793,7 @@ async function main(): Promise<void> {
       "Connected hospitals seeded: 4 (3 within 30 km of Ahmedabad center, 1 at ~49 km in Nadiad)."
     );
     console.log("Demo accounts (password: Password@123):");
+    console.log("  HOSPITAL     -> hospital@mediweb.local (Apollo Care Owner, Yearly + ICU)");
     console.log("  PATIENT      -> patient@mediweb.local");
     console.log("  DOCTOR       -> doctor@mediweb.local (Apollo Care)");
     console.log("  DOCTOR 2     -> doctor2@mediweb.local (Medistar)");

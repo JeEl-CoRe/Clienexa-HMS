@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
+  Building2,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -13,11 +14,13 @@ import {
   Loader2,
   Lock,
   Mail,
+  MapPin,
   Phone,
   Stethoscope,
   User,
   UserCheck,
 } from "lucide-react";
+import { StaffRoleSelect } from "@/components/shared/staff-role-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PublicAppRole } from "@/lib/auth/constants";
 import { sanitizePhoneInput } from "@/lib/phone";
@@ -43,6 +46,7 @@ const DEMO_ACCOUNTS: ReadonlyArray<{
   email: string;
   role: PublicAppRole;
 }> = [
+  { label: "Hospital", email: "hospital@mediweb.local", role: "HOSPITAL" },
   { label: "Patient", email: "patient@mediweb.local", role: "PATIENT" },
   { label: "Doctor", email: "doctor@mediweb.local", role: "DOCTOR" },
   {
@@ -54,12 +58,17 @@ const DEMO_ACCOUNTS: ReadonlyArray<{
 ];
 
 const STAFF_ROLES: ReadonlyArray<{
-  value: Exclude<PublicAppRole, "PATIENT">;
+  value: "DOCTOR" | "RECEPTIONIST" | "PHARMACY";
   label: string;
+  codeHint: string;
 }> = [
-  { value: "DOCTOR", label: "Doctor" },
-  { value: "RECEPTIONIST", label: "Reception" },
-  { value: "PHARMACY", label: "Pharmacy" },
+  { value: "DOCTOR", label: "Doctor", codeHint: "e.g. CX-DOC-A1B2C3" },
+  {
+    value: "RECEPTIONIST",
+    label: "Receptionist",
+    codeHint: "e.g. CX-REC-A1B2C3",
+  },
+  { value: "PHARMACY", label: "Pharmacy", codeHint: "e.g. CX-PHM-A1B2C3" },
 ];
 
 function evaluatePasswordRules(password: string): {
@@ -171,25 +180,74 @@ export function AuthPanel({
   const [showLoginPw, setShowLoginPw] = React.useState(false);
 
   // Register form state
-  const [accountKind, setAccountKind] = React.useState<"PATIENT" | "STAFF">(
-    "PATIENT"
-  );
-  const [staffRole, setStaffRole] =
-    React.useState<Exclude<PublicAppRole, "PATIENT">>("DOCTOR");
+  const [accountKind, setAccountKind] = React.useState<
+    "PATIENT" | "HOSPITAL" | "STAFF"
+  >("PATIENT");
+  const [staffRole, setStaffRole] = React.useState<
+    "DOCTOR" | "RECEPTIONIST" | "PHARMACY"
+  >("DOCTOR");
   const [regName, setRegName] = React.useState("");
   const [regEmail, setRegEmail] = React.useState("");
   const [regPhone, setRegPhone] = React.useState("");
   const [regPassword, setRegPassword] = React.useState("");
   const [showRegPw, setShowRegPw] = React.useState(false);
+  const [hospitalName, setHospitalName] = React.useState("");
+  const [hospitalAddress, setHospitalAddress] = React.useState("");
   const [inviteCode, setInviteCode] = React.useState("");
+  const [codePreview, setCodePreview] = React.useState<{
+    status: "idle" | "checking" | "valid" | "invalid";
+    role?: "DOCTOR" | "RECEPTIONIST" | "PHARMACY";
+    hospitalName?: string;
+    error?: string;
+  }>({ status: "idle" });
   const [specialization, setSpecialization] = React.useState("");
   const [qualification, setQualification] = React.useState("");
   const [licenseNumber, setLicenseNumber] = React.useState("");
   const [consultationFee, setConsultationFee] = React.useState("500");
 
   const pwRules = evaluatePasswordRules(regPassword);
-  const selectedRole: PublicAppRole =
-    accountKind === "PATIENT" ? "PATIENT" : staffRole;
+  const activeStaffMeta =
+    STAFF_ROLES.find((item) => item.value === staffRole) ?? STAFF_ROLES[0];
+
+  async function handleCheckCode(
+    raw: string,
+    roleToCheck: "DOCTOR" | "RECEPTIONIST" | "PHARMACY" = staffRole
+  ): Promise<void> {
+    const code = raw.trim().toUpperCase();
+    if (code.length < 4) {
+      setCodePreview({ status: "idle" });
+      return;
+    }
+    setCodePreview({ status: "checking" });
+    try {
+      const res = await fetch(
+        `/api/auth/invite-code/preview?code=${encodeURIComponent(code)}&role=${encodeURIComponent(roleToCheck)}`
+      );
+      const data = (await res.json()) as {
+        valid?: boolean;
+        role?: "DOCTOR" | "RECEPTIONIST" | "PHARMACY";
+        hospitalName?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.valid || !data.role) {
+        setCodePreview({
+          status: "invalid",
+          error: data.error ?? "Invalid hospital code.",
+        });
+        return;
+      }
+      setCodePreview({
+        status: "valid",
+        role: data.role,
+        hospitalName: data.hospitalName,
+      });
+    } catch {
+      setCodePreview({
+        status: "invalid",
+        error: "Unable to verify code right now.",
+      });
+    }
+  }
 
   async function handleLogin(
     event: React.FormEvent<HTMLFormElement>
@@ -243,14 +301,24 @@ export function AuthPanel({
         email: regEmail,
         phone: regPhone,
         password: regPassword,
-        role: selectedRole,
+        role:
+          accountKind === "HOSPITAL"
+            ? "HOSPITAL"
+            : accountKind === "PATIENT"
+              ? "PATIENT"
+              : staffRole,
       };
 
-      if (selectedRole !== "PATIENT") {
+      if (accountKind === "HOSPITAL") {
+        payload.hospitalName = hospitalName;
+        payload.address = hospitalAddress;
+      }
+
+      if (accountKind === "STAFF") {
         payload.inviteCode = inviteCode;
       }
 
-      if (selectedRole === "DOCTOR") {
+      if (accountKind === "STAFF" && staffRole === "DOCTOR") {
         payload.specialization = specialization;
         payload.qualification = qualification;
         payload.licenseNumber = licenseNumber;
@@ -436,7 +504,7 @@ export function AuthPanel({
               <span className="font-mono text-[11px] font-medium text-[#475569]">
                 DEV QUICK-FILL (Password@123)
               </span>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
                 {DEMO_ACCOUNTS.map((demo) => (
                   <button
                     key={demo.role}
@@ -454,56 +522,116 @@ export function AuthPanel({
 
         {/* REGISTER */}
         <TabsContent value="register" className="space-y-4">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
-              onClick={() => setAccountKind("PATIENT")}
-              className={`flex items-center justify-center gap-2 rounded-full border px-3 py-2 text-xs font-bold transition-all ${
-                accountKind === "PATIENT"
+              onClick={() => setAccountKind("HOSPITAL")}
+              className={`flex items-center justify-center gap-1.5 rounded-full border px-2 py-2 text-xs font-bold transition-all ${
+                accountKind === "HOSPITAL"
                   ? "border-[#00685F]/40 bg-[#00685F]/85 text-white shadow-sm"
                   : "border-white/80 bg-white/35 text-[#0F172A] hover:bg-white/60"
               }`}
             >
-              <User className="size-3.5" />
-              Patient (Public)
+              <Building2 className="size-3.5" />
+              Hospital
             </button>
             <button
               type="button"
               onClick={() => setAccountKind("STAFF")}
-              className={`flex items-center justify-center gap-2 rounded-full border px-3 py-2 text-xs font-bold transition-all ${
+              className={`flex items-center justify-center gap-1.5 rounded-full border px-2 py-2 text-xs font-bold transition-all ${
                 accountKind === "STAFF"
                   ? "border-[#00685F]/40 bg-[#00685F]/85 text-white shadow-sm"
                   : "border-white/80 bg-white/35 text-[#0F172A] hover:bg-white/60"
               }`}
             >
               <UserCheck className="size-3.5" />
-              Hospital Staff
+              Staff
+            </button>
+            <button
+              type="button"
+              onClick={() => setAccountKind("PATIENT")}
+              className={`flex items-center justify-center gap-1.5 rounded-full border px-2 py-2 text-xs font-bold transition-all ${
+                accountKind === "PATIENT"
+                  ? "border-[#00685F]/40 bg-[#00685F]/85 text-white shadow-sm"
+                  : "border-white/80 bg-white/35 text-[#0F172A] hover:bg-white/60"
+              }`}
+            >
+              <User className="size-3.5" />
+              Patient
             </button>
           </div>
 
           <form onSubmit={handleRegister} className="space-y-3.5">
+            {accountKind === "HOSPITAL" && (
+              <div className="space-y-2.5 rounded-2xl border border-white/80 bg-white/35 p-3.5 backdrop-blur-md">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="reg-hospital-name"
+                    className="text-xs font-bold text-[#0F172A]"
+                  >
+                    Hospital Name
+                  </label>
+                  <div className="relative flex items-center">
+                    <Building2 className="pointer-events-none absolute left-3 size-3.5 text-[#475569]" />
+                    <input
+                      id="reg-hospital-name"
+                      required
+                      placeholder="City Care Multispeciality Hospital"
+                      value={hospitalName}
+                      onChange={(e) => setHospitalName(e.target.value)}
+                      className="glass-input h-10 w-full pr-3 pl-9 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="reg-hospital-address"
+                    className="text-xs font-bold text-[#0F172A]"
+                  >
+                    Hospital Address
+                  </label>
+                  <div className="relative flex items-center">
+                    <MapPin className="pointer-events-none absolute left-3 size-3.5 text-[#475569]" />
+                    <input
+                      id="reg-hospital-address"
+                      required
+                      placeholder="Full street address, city, state"
+                      value={hospitalAddress}
+                      onChange={(e) => setHospitalAddress(e.target.value)}
+                      className="glass-input h-10 w-full pr-3 pl-9 text-sm"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] font-medium text-[#475569]">
+                  No code needed. After signup, choose your plan to unlock your
+                  Hospital Dashboard and generate staff codes.
+                </p>
+              </div>
+            )}
+
             {accountKind === "STAFF" && (
               <div className="space-y-3 rounded-2xl border border-white/80 bg-white/35 p-3.5 backdrop-blur-md">
                 <div className="space-y-1.5">
-                  <span className="text-xs font-bold text-[#0F172A]">
+                  <label
+                    htmlFor="reg-staff-role"
+                    className="text-xs font-bold text-[#0F172A]"
+                  >
                     Select Staff Role
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {STAFF_ROLES.map((item) => (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => setStaffRole(item.value)}
-                        className={`rounded-full border px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                          staffRole === item.value
-                            ? "border-[#00685F]/40 bg-[#00685F]/85 text-white shadow-sm"
-                            : "border-white/80 bg-white/45 text-[#475569] hover:text-[#0F172A]"
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
+                  </label>
+                  <StaffRoleSelect
+                    id="reg-staff-role"
+                    value={staffRole}
+                    onChange={(nextRole) => {
+                      setStaffRole(nextRole);
+                      setError(null);
+                      if (inviteCode.trim().length >= 4) {
+                        void handleCheckCode(inviteCode, nextRole);
+                      } else {
+                        setCodePreview({ status: "idle" });
+                      }
+                    }}
+                    showSublabels
+                  />
                 </div>
 
                 <div className="space-y-1">
@@ -511,21 +639,51 @@ export function AuthPanel({
                     htmlFor="reg-invite"
                     className="text-xs font-bold text-[#0F172A]"
                   >
-                    Hospital Staff Invite Code
+                    {activeStaffMeta.label} Hospital Code
                   </label>
-                  <div className="relative flex items-center">
-                    <KeyRound className="pointer-events-none absolute left-3 size-3.5 text-[#475569]" />
-                    <input
-                      id="reg-invite"
-                      required
-                      placeholder="e.g. DOC-APOLLO-2026"
-                      value={inviteCode}
-                      onChange={(e) =>
-                        setInviteCode(e.target.value.toUpperCase())
-                      }
-                      className="glass-input h-10 w-full pr-3 pl-9 font-mono text-xs uppercase"
-                    />
+                  <div className="flex gap-2">
+                    <div className="relative flex flex-1 items-center">
+                      <KeyRound className="pointer-events-none absolute left-3 size-3.5 text-[#475569]" />
+                      <input
+                        id="reg-invite"
+                        required
+                        placeholder={activeStaffMeta.codeHint}
+                        value={inviteCode}
+                        onChange={(e) => {
+                          const next = e.target.value.toUpperCase();
+                          setInviteCode(next);
+                          setCodePreview({ status: "idle" });
+                        }}
+                        onBlur={() => void handleCheckCode(inviteCode, staffRole)}
+                        className="glass-input h-10 w-full pr-3 pl-9 font-mono text-xs uppercase"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCheckCode(inviteCode, staffRole)}
+                      className="glass-btn-secondary h-10 shrink-0 px-3 text-xs"
+                    >
+                      Verify
+                    </button>
                   </div>
+
+                  {codePreview.status === "checking" && (
+                    <p className="text-[11px] font-medium text-[#475569]">
+                      Checking {activeStaffMeta.label.toLowerCase()} code...
+                    </p>
+                  )}
+                  {codePreview.status === "valid" && (
+                    <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#00685F]">
+                      <CheckCircle2 className="size-3.5" />
+                      {codePreview.hospitalName} · Role: {codePreview.role}
+                    </p>
+                  )}
+                  {codePreview.status === "invalid" && (
+                    <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#881337]">
+                      <AlertCircle className="size-3.5 text-[#E11D48]" />
+                      {codePreview.error}
+                    </p>
+                  )}
                 </div>
 
                 {staffRole === "DOCTOR" && (
@@ -570,7 +728,7 @@ export function AuthPanel({
                   htmlFor="reg-name"
                   className="text-xs font-bold text-[#0F172A]"
                 >
-                  Full Name
+                  {accountKind === "HOSPITAL" ? "Owner Name" : "Full Name"}
                 </label>
                 <div className="relative flex items-center">
                   <User className="pointer-events-none absolute left-3 size-3.5 text-[#475569]" />
@@ -591,7 +749,9 @@ export function AuthPanel({
                   htmlFor="reg-phone"
                   className="text-xs font-bold text-[#0F172A]"
                 >
-                  Phone (optional)
+                  {accountKind === "HOSPITAL"
+                    ? "Mobile (10 digits)"
+                    : "Phone (optional)"}
                 </label>
                 <div className="relative flex items-center">
                   <Phone className="pointer-events-none absolute left-3 size-3.5 text-[#475569]" />
@@ -599,6 +759,7 @@ export function AuthPanel({
                     id="reg-phone"
                     type="tel"
                     inputMode="numeric"
+                    required={accountKind === "HOSPITAL"}
                     maxLength={10}
                     pattern="[0-9]{10}"
                     title="Enter a 10-digit contact number (numbers only)"
@@ -701,6 +862,12 @@ export function AuthPanel({
                   <Loader2 className="size-4 animate-spin" />
                   <span>Creating Account...</span>
                 </>
+              ) : accountKind === "HOSPITAL" ? (
+                <>
+                  <Building2 className="size-4" />
+                  <span>Create Hospital Account</span>
+                  <ArrowRight className="size-4" />
+                </>
               ) : accountKind === "PATIENT" ? (
                 <>
                   <span>Create Patient Account</span>
@@ -709,10 +876,7 @@ export function AuthPanel({
               ) : (
                 <>
                   <Stethoscope className="size-4" />
-                  <span>
-                    Register as{" "}
-                    {staffRole.charAt(0) + staffRole.slice(1).toLowerCase()}
-                  </span>
+                  <span>Register as {activeStaffMeta.label}</span>
                   <ArrowRight className="size-4" />
                 </>
               )}

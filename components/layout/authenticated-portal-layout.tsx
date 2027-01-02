@@ -13,15 +13,15 @@ async function VerifiedPortalWrapper({
   requiredRole,
   children,
 }: AuthenticatedPortalLayoutProps): Promise<React.JSX.Element> {
-  // Receptionist layout allows rendering /choose-plan and /subscription while
-  // unpaid; all operational Receptionist pages enforce active plans individually.
-  // Doctor & Pharmacy layouts enforce active plans upfront for every sub-route.
+  // Hospital layout allows rendering /choose-plan and /plan while unpaid;
+  // operational pages enforce active plans individually.
   const user = await requireRole(requiredRole, {
-    allowWithoutActiveSubscription: requiredRole === "RECEPTIONIST",
+    allowWithoutActiveSubscription: requiredRole === "HOSPITAL",
   });
 
   const sub =
-    (user.role === "RECEPTIONIST" ||
+    (user.role === "HOSPITAL" ||
+      user.role === "RECEPTIONIST" ||
       user.role === "DOCTOR" ||
       user.role === "PHARMACY") &&
     user.hospitalId

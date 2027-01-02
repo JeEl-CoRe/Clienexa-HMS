@@ -115,13 +115,39 @@ export const PORTAL_NAV_BY_ROLE: Record<AppRole, readonly PortalNavItem[]> = {
       label: "Billing",
       href: "/receptionist/billing",
       icon: "file-text",
-      description: "Pending & paid patient bills, GST, payments & settings",
+      description: "Pending & paid patient bills, GST, payments & A4 PDF export",
+    },
+  ],
+  HOSPITAL: [
+    {
+      label: "Overview",
+      href: "/hospital",
+      icon: "layout-dashboard",
+      description: "Staff count, patients, beds & today's revenue",
     },
     {
-      label: "My Subscription",
-      href: "/receptionist/subscription",
+      label: "Staff",
+      href: "/hospital/staff",
+      icon: "users",
+      description: "Generate single-use 7-day staff codes & manage team",
+    },
+    {
+      label: "Beds",
+      href: "/hospital/beds",
+      icon: "bed-double",
+      description: "Add or edit wards, bed numbers & price per day",
+    },
+    {
+      label: "Bill Settings",
+      href: "/hospital/bill-settings",
+      icon: "file-text",
+      description: "Logo, GSTIN, bank/UPI, service rates & live A4 preview",
+    },
+    {
+      label: "My Plan",
+      href: "/hospital/plan",
       icon: "shield-check",
-      description: "Current plan, expiry date, and ICU Module add-on",
+      description: "Subscription plan, expiry date, renew & ICU add-on",
     },
   ],
   PHARMACY: [

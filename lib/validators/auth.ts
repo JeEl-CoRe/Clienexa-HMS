@@ -55,8 +55,10 @@ export const registerSchema = z
       .or(z.literal("")),
     password: passwordSchema,
     role: z
-      .enum(["PATIENT", "DOCTOR", "RECEPTIONIST", "PHARMACY"])
+      .enum(["PATIENT", "DOCTOR", "RECEPTIONIST", "PHARMACY", "HOSPITAL", "STAFF"])
       .default("PATIENT"),
+    hospitalName: z.string().trim().max(150).optional().or(z.literal("")),
+    address: z.string().trim().max(300).optional().or(z.literal("")),
     inviteCode: z
       .string()
       .trim()
@@ -69,11 +71,36 @@ export const registerSchema = z
     consultationFee: z.coerce.number().int().min(0).max(100000).optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.role === "HOSPITAL") {
+      if (!data.hospitalName || data.hospitalName.length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["hospitalName"],
+          message: "Hospital name must be at least 2 characters",
+        });
+      }
+      if (!data.phone || !PHONE_10_DIGIT_REGEX.test(data.phone)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["phone"],
+          message: PHONE_VALIDATION_MESSAGE,
+        });
+      }
+      if (!data.address || data.address.length < 5) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["address"],
+          message: "Hospital address must be at least 5 characters",
+        });
+      }
+      return;
+    }
+
     if (data.role !== "PATIENT" && !data.inviteCode) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["inviteCode"],
-        message: "A hospital invite code is required for staff registration",
+        message: "A hospital code is required for staff registration",
       });
     }
 

@@ -76,12 +76,12 @@ export function PortalShell({
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
-  const isUnpaidReceptionist =
-    user.role === "RECEPTIONIST" && user.hasActiveSubscription === false;
+  const isUnpaidHospital =
+    user.role === "HOSPITAL" && user.hasActiveSubscription === false;
 
   const navItems = PORTAL_NAV_BY_ROLE[user.role].filter((item) => {
-    if (isUnpaidReceptionist) {
-      return item.href === "/receptionist/subscription";
+    if (isUnpaidHospital) {
+      return item.href === "/hospital/plan";
     }
     if (item.requiresBedBooking && !user.hasBedBookingAccess) {
       return false;
@@ -94,15 +94,15 @@ export function PortalShell({
     }
     return true;
   });
-  const rootHref = isUnpaidReceptionist
-    ? "/receptionist/choose-plan"
+  const rootHref = isUnpaidHospital
+    ? "/hospital/choose-plan"
     : `/${user.role.toLowerCase()}`;
 
   function isRouteActive(href: string): boolean {
     if (
-      href === "/receptionist/billing" &&
-      (pathname === "/receptionist/bill-settings" ||
-        pathname.startsWith("/receptionist/bill-settings/"))
+      href === "/hospital/plan" &&
+      (pathname === "/hospital/choose-plan" ||
+        pathname.startsWith("/hospital/choose-plan/"))
     ) {
       return true;
     }

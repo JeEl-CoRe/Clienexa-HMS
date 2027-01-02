@@ -73,6 +73,7 @@ export const config = {
     "/doctor/:path*",
     "/receptionist/:path*",
     "/pharmacy/:path*",
+    "/hospital/:path*",
     "/reviewer/:path*",
     "/admin/:path*",
   ],

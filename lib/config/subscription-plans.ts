@@ -57,10 +57,14 @@ export const LOCKED_CORE_MODULES: readonly CoreModuleItem[] = [
     description: "Medicine queue, stock status, and dispensing history",
   },
   {
+    code: "BED_BOOKING",
+    label: "Bed Booking",
+    description: "Routine inpatient admissions, transfers, discharges & bed grid",
+  },
+  {
     code: "BILLING",
     label: "Billing",
-    description:
-      "Auto-tailored billing (OPD consultancy, inpatient beds, ICU transfers, or OT)",
+    description: "Provisional & final bills, GST, payments, print & A4 PDF export",
   },
 ] as const;
 
@@ -72,10 +76,10 @@ export const SUBSCRIPTION_PLANS: Record<
     code: "MONTHLY",
     name: "Monthly Plan",
     tagline: "Flexible month-to-month hospital subscription",
-    basePrice: 599,
+    basePrice: 999,
     durationLabel: "1 month",
     durationMonths: 1,
-    bedBookingAddonPrice: 399,
+    bedBookingAddonPrice: 0,
     icuAddonPrice: 299,
     otAddonPrice: 499,
   },
@@ -83,10 +87,10 @@ export const SUBSCRIPTION_PLANS: Record<
     code: "YEARLY",
     name: "Yearly Plan",
     tagline: "Save ~17% with annual hospital billing",
-    basePrice: 5999,
+    basePrice: 9999,
     durationLabel: "1 year",
     durationMonths: 12,
-    bedBookingAddonPrice: 3999,
+    bedBookingAddonPrice: 0,
     icuAddonPrice: 2999,
     otAddonPrice: 4999,
     badge: "Best Value",
@@ -97,16 +101,16 @@ export const BED_BOOKING_ADDON_CONFIG: SubscriptionAddonConfig = {
   code: "BED_BOOKING",
   name: "Bed Booking Module",
   description:
-    "Unlocks inpatient Bed Booking (General, Semi-Private, Private wards), doctor admissions, bed pricing settings, and full IPD billing.",
+    "Included in core plan: inpatient Bed Booking (General, Semi-Private, Private wards), doctor admissions, bed pricing settings, and full IPD billing.",
   monthlyPrice: SUBSCRIPTION_PLANS.MONTHLY.bedBookingAddonPrice,
   yearlyPrice: SUBSCRIPTION_PLANS.YEARLY.bedBookingAddonPrice,
 };
 
 export const ICU_ADDON_CONFIG: SubscriptionAddonConfig = {
   code: "ICU",
-  name: "Emergency & ICU Module",
+  name: "ICU Module",
   description:
-    "Unlocks the Emergency & ICU workflow (manual ICU admission + normal-bed-to-ICU transfer), ICU bed pricing, and timestamped ICU billing.",
+    "Unlocks ICU wards, Emergency & ICU admissions, normal-bed-to-ICU transfers, ICU bed pricing, and timestamped ICU billing.",
   monthlyPrice: SUBSCRIPTION_PLANS.MONTHLY.icuAddonPrice,
   yearlyPrice: SUBSCRIPTION_PLANS.YEARLY.icuAddonPrice,
 };

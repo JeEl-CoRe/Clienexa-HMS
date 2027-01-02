@@ -1,4 +1,9 @@
-export type PublicAppRole = "PATIENT" | "DOCTOR" | "RECEPTIONIST" | "PHARMACY";
+export type PublicAppRole =
+  | "PATIENT"
+  | "DOCTOR"
+  | "RECEPTIONIST"
+  | "PHARMACY"
+  | "HOSPITAL";
 export type InternalAppRole = "REVIEWER" | "ADMIN";
 export type AppRole = PublicAppRole | InternalAppRole;
 
@@ -7,6 +12,7 @@ export const PUBLIC_APP_ROLES: readonly PublicAppRole[] = [
   "DOCTOR",
   "RECEPTIONIST",
   "PHARMACY",
+  "HOSPITAL",
 ] as const;
 
 export const APP_ROLES: readonly AppRole[] = [
@@ -14,6 +20,7 @@ export const APP_ROLES: readonly AppRole[] = [
   "DOCTOR",
   "RECEPTIONIST",
   "PHARMACY",
+  "HOSPITAL",
   "REVIEWER",
   "ADMIN",
 ] as const;
@@ -30,6 +37,7 @@ export const ROLE_HOME_PATH: Record<AppRole, string> = {
   DOCTOR: "/doctor",
   RECEPTIONIST: "/receptionist",
   PHARMACY: "/pharmacy",
+  HOSPITAL: "/hospital",
   REVIEWER: "/reviewer",
   ADMIN: "/admin",
 };
@@ -39,6 +47,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   DOCTOR: "Doctor",
   RECEPTIONIST: "Receptionist",
   PHARMACY: "Pharmacy",
+  HOSPITAL: "Hospital",
   REVIEWER: "Reviewer",
   ADMIN: "Admin",
 };
@@ -51,6 +60,7 @@ export const PORTAL_ROUTE_RULES: ReadonlyArray<{
   { prefix: "/doctor", role: "DOCTOR" },
   { prefix: "/receptionist", role: "RECEPTIONIST" },
   { prefix: "/pharmacy", role: "PHARMACY" },
+  { prefix: "/hospital", role: "HOSPITAL" },
   { prefix: "/reviewer", role: "REVIEWER" },
   { prefix: "/admin", role: "ADMIN" },
 ];

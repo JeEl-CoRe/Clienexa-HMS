@@ -16,6 +16,7 @@ async function SubscriptionRequiredContent(): Promise<React.JSX.Element> {
   }
 
   if (
+    user.role !== "HOSPITAL" &&
     user.role !== "RECEPTIONIST" &&
     user.role !== "DOCTOR" &&
     user.role !== "PHARMACY"
@@ -31,8 +32,8 @@ async function SubscriptionRequiredContent(): Promise<React.JSX.Element> {
     redirect(ROLE_HOME_PATH[user.role]);
   }
 
-  if (user.role === "RECEPTIONIST") {
-    redirect("/receptionist/choose-plan");
+  if (user.role === "HOSPITAL") {
+    redirect("/hospital/choose-plan");
   }
 
   const isExpired = Boolean(sub?.isExpired);
@@ -81,8 +82,8 @@ async function SubscriptionRequiredContent(): Promise<React.JSX.Element> {
 
       <p className="mt-4 text-sm leading-relaxed text-[#475569]">
         {isExpired
-          ? `Your hospital's Clienexa subscription expired${expiredDateLabel ? ` on ${expiredDateLabel}` : ""}. Portal access for ${ROLE_LABELS[user.role]} staff is paused until the hospital receptionist or administrator renews the plan.`
-          : `Your hospital has not activated a Clienexa subscription yet. Ask your hospital receptionist or administrator to activate a plan from My Subscription to unlock ${ROLE_LABELS[user.role]} access.`}
+          ? `Your hospital's Clienexa subscription expired${expiredDateLabel ? ` on ${expiredDateLabel}` : ""}. Portal access for ${ROLE_LABELS[user.role]} staff is paused until the hospital owner renews the plan from the Hospital Dashboard.`
+          : `Your hospital has not activated a Clienexa subscription yet. Ask your hospital owner to activate a plan from the Hospital Dashboard to unlock ${ROLE_LABELS[user.role]} access.`}
       </p>
 
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">

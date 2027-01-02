@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 import {
   Activity,
-  BedDouble,
   Check,
   CreditCard,
   HeartPulse,
@@ -13,7 +12,6 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
-  BED_BOOKING_ADDON_CONFIG,
   calculatePlanTotal,
   formatSubscriptionPrice,
   ICU_ADDON_CONFIG,
@@ -34,83 +32,34 @@ export function ChoosePlanView({
   currentSubscription,
 }: ChoosePlanViewProps): React.JSX.Element {
   const router = useRouter();
-  const canSelectBedBooking = currentSubscription.hospitalHasNormalBeds;
-  const canSelectIcu = currentSubscription.hospitalHasIcuBeds;
+  const canSelectIcu = true;
   const canSelectOt = currentSubscription.hospitalHasOtRooms;
 
-  const [includeBedBookingByPlan, setIncludeBedBookingByPlan] = React.useState<
-    Record<SubscriptionPlanCode, boolean>
-  >({
-    MONTHLY: false,
-    YEARLY: false,
-  });
-  const [includeIcuByPlan, setIncludeIcuByPlan] = React.useState<
-    Record<SubscriptionPlanCode, boolean>
-  >({
-    MONTHLY: false,
-    YEARLY: false,
-  });
-  const [includeOtByPlan, setIncludeOtByPlan] = React.useState<
-    Record<SubscriptionPlanCode, boolean>
-  >({
-    MONTHLY: false,
-    YEARLY: false,
-  });
+  const [includeIcu, setIncludeIcu] = React.useState(false);
+  const [includeOt, setIncludeOt] = React.useState(false);
   const [busyPlan, setBusyPlan] = React.useState<SubscriptionPlanCode | null>(
     null
   );
 
-  function toggleBedBookingForPlan(planCode: SubscriptionPlanCode): void {
-    if (!canSelectBedBooking) return;
-    setIncludeBedBookingByPlan((prev) => ({
-      ...prev,
-      [planCode]: !prev[planCode],
-    }));
-  }
-
-  function toggleIcuForPlan(planCode: SubscriptionPlanCode): void {
-    if (!canSelectIcu) return;
-    setIncludeIcuByPlan((prev) => ({
-      ...prev,
-      [planCode]: !prev[planCode],
-    }));
-  }
-
-  function toggleOtForPlan(planCode: SubscriptionPlanCode): void {
-    if (!canSelectOt) return;
-    setIncludeOtByPlan((prev) => ({
-      ...prev,
-      [planCode]: !prev[planCode],
-    }));
-  }
-
   async function handlePay(planCode: SubscriptionPlanCode): Promise<void> {
     const plan = SUBSCRIPTION_PLANS[planCode];
-    const includeBedBooking =
-      canSelectBedBooking && includeBedBookingByPlan[planCode];
-    const includeIcu = canSelectIcu && includeIcuByPlan[planCode];
-    const includeOt = canSelectOt && includeOtByPlan[planCode];
+    const icuSelected = canSelectIcu && includeIcu;
+    const otSelected = canSelectOt && includeOt;
     const total = calculatePlanTotal(planCode, {
-      includeBedBooking,
-      includeIcu,
-      includeOt,
+      includeIcu: icuSelected,
+      includeOt: otSelected,
     });
 
     const coreListHtml = LOCKED_CORE_MODULES.map(
       (m) => `<li style="margin:2px 0;">✓ ${m.label}</li>`
     ).join("");
-    const bedHtml = canSelectBedBooking
-      ? includeBedBooking
-        ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${BED_BOOKING_ADDON_CONFIG.name} (+${formatSubscriptionPrice(plan.bedBookingAddonPrice)})</li>`
-        : `<li style="margin:4px 0;color:#64748B;">✗ ${BED_BOOKING_ADDON_CONFIG.name} (Not selected — locked)</li>`
-      : "";
     const icuHtml = canSelectIcu
-      ? includeIcu
+      ? icuSelected
         ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${ICU_ADDON_CONFIG.name} (+${formatSubscriptionPrice(plan.icuAddonPrice)})</li>`
         : `<li style="margin:4px 0;color:#64748B;">✗ ${ICU_ADDON_CONFIG.name} (Not selected — locked)</li>`
       : "";
     const otHtml = canSelectOt
-      ? includeOt
+      ? otSelected
         ? `<li style="margin:4px 0;font-weight:700;color:#00685F;">✓ ${OT_ADDON_CONFIG.name} (+${formatSubscriptionPrice(plan.otAddonPrice)})</li>`
         : `<li style="margin:4px 0;color:#64748B;">✗ ${OT_ADDON_CONFIG.name} (Not selected — locked)</li>`
       : "";
@@ -121,10 +70,9 @@ export function ChoosePlanView({
         <div style="text-align:left;font-size:13px;line-height:1.5;color:#1e293b;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;background:#f8fafc;">
           <div style="margin-bottom:8px;"><strong>Hospital:</strong> ${hospitalName}</div>
           <div style="margin-bottom:8px;"><strong>Duration:</strong> ${plan.durationLabel} (${formatSubscriptionPrice(plan.basePrice)})</div>
-          <div style="margin-bottom:4px;"><strong>Selected Modules:</strong></div>
+          <div style="margin-bottom:4px;"><strong>Selected Items:</strong></div>
           <ul style="list-style:none;padding-left:6px;margin:0 0 10px 0;">
             ${coreListHtml}
-            ${bedHtml}
             ${icuHtml}
             ${otHtml}
           </ul>
@@ -160,14 +108,13 @@ export function ChoosePlanView({
     });
 
     try {
-      const res = await fetch("/api/receptionist/subscription/activate", {
+      const res = await fetch("/api/hospital/subscription/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           planCode,
-          includeBedBooking,
-          includeIcu,
-          includeOt,
+          includeIcu: icuSelected,
+          includeOt: otSelected,
         }),
       });
       const json = (await res.json()) as {
@@ -185,25 +132,23 @@ export function ChoosePlanView({
         return;
       }
 
-      const activeModules = [
-        includeBedBooking ? "Bed Booking" : null,
-        includeIcu ? "Emergency & ICU" : null,
-        includeOt ? "Operation Theater" : null,
+      const activeExtras = [
+        icuSelected ? "ICU Module" : null,
+        otSelected ? "Operation Theater" : null,
       ].filter(Boolean);
 
       await Swal.fire({
         title: "Payment Successful",
-        text: `${plan.name} is now active${
-          activeModules.length > 0
-            ? ` with ${activeModules.join(" & ")} unlocked`
-            : " (OPD Core Plan)"
-        }!`,
+        text: `${plan.name} is now active${activeExtras.length > 0
+          ? ` with ${activeExtras.join(" & ")} unlocked`
+          : ""
+          }!`,
         icon: "success",
-        confirmButtonText: "Open Dashboard",
+        confirmButtonText: "Open Hospital Dashboard",
         confirmButtonColor: "#00685F",
       });
 
-      router.push("/receptionist");
+      router.push("/hospital");
       router.refresh();
     } catch {
       await Swal.fire({
@@ -218,65 +163,53 @@ export function ChoosePlanView({
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 py-4">
+    <div className="mx-auto max-w-5xl space-y-6 py-4">
       <header className="space-y-2 text-center">
         <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-[#00685F]/30 bg-[#E6F4F1]/85 px-3.5 py-1 font-mono text-[11px] font-bold text-[#003732]">
           <ShieldCheck className="size-3.5 text-[#00685F]" />
-          {hospitalName} · SUBSCRIPTION
+          {hospitalName} · CHOOSE PLAN
         </div>
         <h1 className="editorial-display text-3xl sm:text-4xl">
           Choose Your Plan
         </h1>
         <p className="mx-auto max-w-2xl text-sm text-[#475569]">
           {currentSubscription.isExpired
-            ? "Your previous subscription has expired. Renew below to unlock full management — all existing hospital records and admitted patients are safe."
-            : "Activate an OPD Core plan or independently add Bed Booking and Emergency & ICU modules based on your hospital's configured beds."}
+            ? "Your previous subscription has expired. Renew below to unlock your hospital dashboard and staff portals — all existing data is safe."
+            : "Pick a Monthly or Yearly plan to unlock Receptionist, Doctor, Patient, Pharmacy, Bed Booking, and Billing. Add the ICU Module anytime."}
         </p>
       </header>
 
-      {/* Side-by-Side Classic Plan Cards */}
+      {/* Two Classic Cards Side by Side */}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {(["MONTHLY", "YEARLY"] as const).map((code) => {
           const plan = SUBSCRIPTION_PLANS[code];
-          const includeBedBooking =
-            canSelectBedBooking && includeBedBookingByPlan[code];
-          const includeIcu = canSelectIcu && includeIcuByPlan[code];
-          const includeOt = canSelectOt && includeOtByPlan[code];
+          const icuSelected = canSelectIcu && includeIcu;
+          const otSelected = canSelectOt && includeOt;
           const total = calculatePlanTotal(code, {
-            includeBedBooking,
-            includeIcu,
-            includeOt,
+            includeIcu: icuSelected,
+            includeOt: otSelected,
           });
           const isBusy = busyPlan === code;
 
           const breakdownParts: string[] = [
             `Base ${formatSubscriptionPrice(plan.basePrice)}`,
           ];
-          if (includeBedBooking) {
-            breakdownParts.push(
-              `Bed Booking +${formatSubscriptionPrice(plan.bedBookingAddonPrice)}`
-            );
-          }
-          if (includeIcu) {
+          if (icuSelected) {
             breakdownParts.push(
               `ICU +${formatSubscriptionPrice(plan.icuAddonPrice)}`
             );
           }
-          if (includeOt) {
+          if (otSelected) {
             breakdownParts.push(
               `OT +${formatSubscriptionPrice(plan.otAddonPrice)}`
             );
-          }
-          if (!includeBedBooking && !includeIcu && !includeOt) {
-            breakdownParts.push("OPD Core only");
           }
 
           return (
             <article
               key={code}
-              className={`glass-card flex flex-col justify-between gap-6 p-7 ${
-                code === "YEARLY" ? "ring-2 ring-[#00685F]/40" : ""
-              }`}
+              className={`glass-card flex flex-col justify-between gap-6 p-7 ${code === "YEARLY" ? "ring-2 ring-[#00685F]/40" : ""
+                }`}
             >
               <div className="space-y-5">
                 <div className="flex items-start justify-between gap-2 border-b border-slate-200/70 pb-4">
@@ -306,11 +239,11 @@ export function ChoosePlanView({
                   </p>
                 </div>
 
-                {/* Included Core Modules + Independent Optional Add-ons */}
+                {/* Locked Included Modules */}
                 <div className="space-y-2">
                   <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#0F172A]">
                     <Lock className="size-3.5 text-[#00685F]" />
-                    Included Core Modules (Locked)
+                    Included Modules (Locked)
                   </p>
                   <ul className="space-y-1.5">
                     {LOCKED_CORE_MODULES.map((mod) => (
@@ -334,162 +267,6 @@ export function ChoosePlanView({
                         </div>
                       </li>
                     ))}
-
-                    {/* Optional Selectable Bed Booking Module (only when hospital has normal ward beds) */}
-                    {canSelectBedBooking && (
-                      <li>
-                        <label
-                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
-                            includeBedBooking
-                              ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
-                              : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={includeBedBooking}
-                            onChange={() => toggleBedBookingForPlan(code)}
-                            className="sr-only"
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
-                          >
-                            {includeBedBooking ? (
-                              <Check
-                                className="size-4 text-[#00685F]"
-                                strokeWidth={2.75}
-                              />
-                            ) : (
-                              <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
-                            )}
-                          </span>
-                          <div className="flex-1">
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
-                                <BedDouble className="size-3.5 text-[#00685F]" />
-                                {BED_BOOKING_ADDON_CONFIG.name}
-                                <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
-                                  Optional
-                                </span>
-                              </span>
-                              <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
-                                +
-                                {formatSubscriptionPrice(
-                                  plan.bedBookingAddonPrice
-                                )}
-                                /{code === "YEARLY" ? "yr" : "mo"}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 text-[11px] text-[#475569]">
-                              {BED_BOOKING_ADDON_CONFIG.description}
-                            </p>
-                          </div>
-                        </label>
-                      </li>
-                    )}
-
-                    {/* Optional Selectable Emergency & ICU Module (independent; only when hospital has ICU beds) */}
-                    {canSelectIcu && (
-                      <li>
-                        <label
-                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
-                            includeIcu
-                              ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
-                              : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={includeIcu}
-                            onChange={() => toggleIcuForPlan(code)}
-                            className="sr-only"
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
-                          >
-                            {includeIcu ? (
-                              <Check
-                                className="size-4 text-[#00685F]"
-                                strokeWidth={2.75}
-                              />
-                            ) : (
-                              <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
-                            )}
-                          </span>
-                          <div className="flex-1">
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
-                                <HeartPulse className="size-3.5 text-[#E11D48]" />
-                                {ICU_ADDON_CONFIG.name}
-                                <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
-                                  Optional
-                                </span>
-                              </span>
-                              <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
-                                +{formatSubscriptionPrice(plan.icuAddonPrice)}/
-                                {code === "YEARLY" ? "yr" : "mo"}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 text-[11px] text-[#475569]">
-                              {ICU_ADDON_CONFIG.description}
-                            </p>
-                          </div>
-                        </label>
-                      </li>
-                    )}
-
-                    {/* Optional Selectable Operation Theater (OT) Module (only when hospital configured OT rooms) */}
-                    {canSelectOt && (
-                      <li>
-                        <label
-                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
-                            includeOt
-                              ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
-                              : "border-dashed border-slate-300/90 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={includeOt}
-                            onChange={() => toggleOtForPlan(code)}
-                            className="sr-only"
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
-                          >
-                            {includeOt ? (
-                              <Check
-                                className="size-4 text-[#00685F]"
-                                strokeWidth={2.75}
-                              />
-                            ) : (
-                              <span className="block size-4 rounded-[4px] border-[1.75px] border-slate-400 bg-white" />
-                            )}
-                          </span>
-                          <div className="flex-1">
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
-                                <Activity className="size-3.5 text-[#00685F]" />
-                                {OT_ADDON_CONFIG.name}
-                                <span className="rounded-full border border-[#00685F]/25 bg-[#E6F4F1] px-2 py-0.5 font-mono text-[9px] font-bold text-[#003732] uppercase">
-                                  Optional
-                                </span>
-                              </span>
-                              <span className="font-mono text-[11px] font-extrabold text-[#00685F]">
-                                +{formatSubscriptionPrice(plan.otAddonPrice)}/
-                                {code === "YEARLY" ? "yr" : "mo"}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 text-[11px] text-[#475569]">
-                              {OT_ADDON_CONFIG.description}
-                            </p>
-                          </div>
-                        </label>
-                      </li>
-                    )}
                   </ul>
                 </div>
               </div>
@@ -509,6 +286,84 @@ export function ChoosePlanView({
           );
         })}
       </div>
+
+      {/* Optional Unticked Extra Module Below Both Cards */}
+      {(canSelectIcu || canSelectOt) && (
+        <section className="glass-card space-y-3 p-6">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-heading text-lg font-bold text-[#0F172A]">
+              Optional Extra Modules
+            </h3>
+            <span className="font-mono text-[11px] text-[#475569]">
+              Prices update both plan totals instantly
+            </span>
+          </div>
+
+          {canSelectIcu && (
+            <label
+              className={`flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3.5 transition-colors ${includeIcu
+                ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
+                : "border-dashed border-slate-300 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
+                }`}
+            >
+              <input
+                type="checkbox"
+                checked={includeIcu}
+                onChange={(e) => setIncludeIcu(e.target.checked)}
+                className="mt-0.5 size-4 accent-[#00685F]"
+              />
+              <div className="flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                    <HeartPulse className="size-4 text-[#E11D48]" />
+                    {ICU_ADDON_CONFIG.name}
+                  </span>
+                  <span className="font-mono text-xs font-extrabold text-[#00685F]">
+                    +{formatSubscriptionPrice(ICU_ADDON_CONFIG.monthlyPrice)}/mo
+                    {" · "}+
+                    {formatSubscriptionPrice(ICU_ADDON_CONFIG.yearlyPrice)}/yr
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[#475569]">
+                  {ICU_ADDON_CONFIG.description}
+                </p>
+              </div>
+            </label>
+          )}
+
+          {canSelectOt && (
+            <label
+              className={`flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3.5 transition-colors ${includeOt
+                ? "border-[#00685F]/45 bg-[#E6F4F1]/80"
+                : "border-dashed border-slate-300 bg-white/60 hover:border-[#00685F]/45 hover:bg-white/85"
+                }`}
+            >
+              <input
+                type="checkbox"
+                checked={includeOt}
+                onChange={(e) => setIncludeOt(e.target.checked)}
+                className="mt-0.5 size-4 accent-[#00685F]"
+              />
+              <div className="flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                    <Activity className="size-4 text-[#00685F]" />
+                    {OT_ADDON_CONFIG.name}
+                  </span>
+                  <span className="font-mono text-xs font-extrabold text-[#00685F]">
+                    +{formatSubscriptionPrice(OT_ADDON_CONFIG.monthlyPrice)}/mo
+                    {" · "}+
+                    {formatSubscriptionPrice(OT_ADDON_CONFIG.yearlyPrice)}/yr
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[#475569]">
+                  {OT_ADDON_CONFIG.description}
+                </p>
+              </div>
+            </label>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -14,7 +13,6 @@ import {
   Plus,
   Printer,
   RefreshCw,
-  Settings,
   ShieldCheck,
   Trash2,
   Wallet,
@@ -550,14 +548,6 @@ export function BillingWorkspace({
               </a>
             </>
           )}
-          <Link
-            href="/receptionist/bill-settings"
-            aria-label="Bill Settings"
-            title="Bill Settings"
-            className="inline-flex size-9 items-center justify-center rounded-full border border-white/85 bg-white/75 text-[#334155] shadow-xs backdrop-blur-md transition-colors hover:border-[#00685F]/45 hover:bg-[#E6F4F1] hover:text-[#00685F]"
-          >
-            <Settings className="size-4" />
-          </Link>
         </div>
       </div>
 

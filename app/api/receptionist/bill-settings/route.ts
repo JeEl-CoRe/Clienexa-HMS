@@ -8,7 +8,7 @@ import {
 import { updateBillSettingsSchema } from "@/lib/validators/billing";
 
 export async function GET(): Promise<NextResponse> {
-  const guard = await requireApiRole(["RECEPTIONIST"]);
+  const guard = await requireApiRole(["HOSPITAL", "RECEPTIONIST"]);
   if (!guard.ok) return guard.response;
 
   if (!guard.user.hospitalId) {

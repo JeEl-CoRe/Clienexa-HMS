@@ -53,6 +53,11 @@ export async function POST(request: Request): Promise<NextResponse> {
       staffProfile: {
         select: { hospitalId: true, hospital: { select: { name: true } } },
       },
+      ownedHospitals: {
+        select: { id: true, name: true },
+        orderBy: { createdAt: "asc" },
+        take: 1,
+      },
     },
   });
 
@@ -97,9 +102,15 @@ export async function POST(request: Request): Promise<NextResponse> {
   });
 
   const hospitalId =
-    user.doctorProfile?.hospitalId ?? user.staffProfile?.hospitalId ?? null;
+    role === "HOSPITAL"
+      ? (user.ownedHospitals[0]?.id ?? null)
+      : (user.doctorProfile?.hospitalId ?? user.staffProfile?.hospitalId ?? null);
   const hospitalName =
-    user.doctorProfile?.hospital.name ?? user.staffProfile?.hospital.name ?? null;
+    role === "HOSPITAL"
+      ? (user.ownedHospitals[0]?.name ?? null)
+      : (user.doctorProfile?.hospital.name ??
+          user.staffProfile?.hospital.name ??
+          null);
 
   let redirectTo = ROLE_HOME_PATH[role];
   if (role === "PATIENT") {
@@ -108,14 +119,17 @@ export async function POST(request: Request): Promise<NextResponse> {
       redirectTo = "/patient/profile?setup=1";
     }
   } else if (
-    (role === "RECEPTIONIST" || role === "DOCTOR" || role === "PHARMACY") &&
+    (role === "HOSPITAL" ||
+      role === "RECEPTIONIST" ||
+      role === "DOCTOR" ||
+      role === "PHARMACY") &&
     hospitalId
   ) {
     const sub = await getHospitalSubscriptionState(hospitalId);
     if (!sub.hasActivePlan) {
       redirectTo =
-        role === "RECEPTIONIST"
-          ? "/receptionist/choose-plan"
+        role === "HOSPITAL"
+          ? "/hospital/choose-plan"
           : "/subscription-required";
     }
   }

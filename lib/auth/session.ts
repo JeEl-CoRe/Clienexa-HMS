@@ -123,6 +123,14 @@ export async function resolveSessionFromCookieValue(
               hospital: { select: { name: true } },
             },
           },
+          ownedHospitals: {
+            select: {
+              id: true,
+              name: true,
+            },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+          },
         },
       },
     },
@@ -143,14 +151,18 @@ export async function resolveSessionFromCookieValue(
   }
 
   const hospitalId =
-    session.user.doctorProfile?.hospitalId ??
-    session.user.staffProfile?.hospitalId ??
-    null;
+    dbRole === "HOSPITAL"
+      ? (session.user.ownedHospitals[0]?.id ?? null)
+      : (session.user.doctorProfile?.hospitalId ??
+          session.user.staffProfile?.hospitalId ??
+          null);
 
   const hospitalName =
-    session.user.doctorProfile?.hospital.name ??
-    session.user.staffProfile?.hospital.name ??
-    null;
+    dbRole === "HOSPITAL"
+      ? (session.user.ownedHospitals[0]?.name ?? null)
+      : (session.user.doctorProfile?.hospital.name ??
+          session.user.staffProfile?.hospital.name ??
+          null);
 
   return {
     id: session.user.id,

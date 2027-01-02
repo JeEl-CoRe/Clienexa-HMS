@@ -8,6 +8,7 @@ import {
 } from "@/lib/services/subscriptions";
 
 const SUBSCRIPTION_GATED_ROLES = new Set<AppRole>([
+  "HOSPITAL",
   "RECEPTIONIST",
   "DOCTOR",
   "PHARMACY",
@@ -66,8 +67,8 @@ export async function requireRole(
     const sub = await getHospitalSubscriptionState(user.hospitalId);
 
     if (!sub.hasActivePlan) {
-      if (user.role === "RECEPTIONIST") {
-        redirect("/receptionist/choose-plan");
+      if (user.role === "HOSPITAL") {
+        redirect("/hospital/choose-plan");
       }
       redirect("/subscription-required");
     }
@@ -138,7 +139,7 @@ export async function requireApiRole(
           {
             code: "SUBSCRIPTION_REQUIRED",
             error: sub.isExpired
-              ? "Your hospital subscription has expired. Renew your plan from My Subscription to continue."
+              ? "Your hospital subscription has expired. Renew your plan from the Hospital Dashboard (My Plan) to continue."
               : "An active hospital subscription is required to access this workspace.",
           },
           { status: 402 }

@@ -12,6 +12,7 @@ enum Role {
   DOCTOR
   RECEPTIONIST
   PHARMACY
+  HOSPITAL
   REVIEWER
   ADMIN
 }
@@ -312,19 +313,24 @@ model HospitalLicenseDocument {
 }
 
 model HospitalInviteCode {
-  id         String    @id @default(cuid())
-  code       String    @unique
-  hospitalId String
-  role       Role
-  maxUses    Int       @default(10)
-  usedCount  Int       @default(0)
-  expiresAt  DateTime?
-  isActive   Boolean   @default(true)
-  createdAt  DateTime  @default(now())
+  id           String    @id @default(cuid())
+  code         String    @unique
+  hospitalId   String
+  role         Role
+  maxUses      Int       @default(1)
+  usedCount    Int       @default(0)
+  usedAt       DateTime?
+  usedByUserId String?
+  createdById  String?
+  expiresAt    DateTime?
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
 
   hospital Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
 
   @@index([hospitalId, role])
+  @@index([createdById])
+  @@index([usedByUserId])
 }
 
 model Bed {

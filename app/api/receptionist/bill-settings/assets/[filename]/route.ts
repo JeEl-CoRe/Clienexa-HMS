@@ -7,7 +7,7 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ filename: string }> }
 ): Promise<NextResponse> {
-  const guard = await requireApiRole(["RECEPTIONIST", "ADMIN"]);
+  const guard = await requireApiRole(["HOSPITAL", "RECEPTIONIST", "ADMIN"]);
   if (!guard.ok) return guard.response;
 
   const { filename } = await context.params;

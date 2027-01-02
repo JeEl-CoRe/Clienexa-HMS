@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 import {
   Activity,
-  BedDouble,
   Calendar,
   CheckCircle2,
   CreditCard,
@@ -15,7 +14,6 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
-  BED_BOOKING_ADDON_CONFIG,
   formatSubscriptionPrice,
   getAddonPrice,
   ICU_ADDON_CONFIG,
@@ -39,16 +37,6 @@ function fmtDate(iso: string | null): string {
     year: "numeric",
   });
 }
-
-const BILLING_MODE_LABEL: Record<
-  HospitalSubscriptionState["billingMode"],
-  string
-> = {
-  OPD_ONLY: "OPD Consultancy Billing",
-  IPD_BED: "Inpatient Bed Billing",
-  ICU_ONLY: "OPD + Direct ICU Billing",
-  IPD_BED_AND_ICU: "Full Bed + ICU Transfer Billing",
-};
 
 export function MySubscriptionView({
   initialSubscription,
@@ -108,7 +96,7 @@ export function MySubscriptionView({
     });
 
     try {
-      const res = await fetch("/api/receptionist/subscription/addon", {
+      const res = await fetch("/api/hospital/subscription/addon", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ addonCode }),
@@ -148,9 +136,6 @@ export function MySubscriptionView({
     }
   }
 
-  const bedUpgradePrice = sub.planCode
-    ? getAddonPrice(sub.planCode, "BED_BOOKING")
-    : BED_BOOKING_ADDON_CONFIG.monthlyPrice;
   const icuUpgradePrice = sub.planCode
     ? getAddonPrice(sub.planCode, "ICU")
     : ICU_ADDON_CONFIG.monthlyPrice;
@@ -166,19 +151,19 @@ export function MySubscriptionView({
             <ShieldCheck className="size-3.5 text-[#00685F]" />
             HOSPITAL SUBSCRIPTION
           </div>
-          <h1 className="editorial-heading mt-1.5">My Subscription</h1>
+          <h1 className="editorial-heading mt-1.5">My Plan</h1>
           <p className="text-sm text-[#475569]">
-            {sub.hospitalName} · Doctor, Patient, and Pharmacy accounts operate
-            under this hospital plan.
+            {sub.hospitalName} · Doctor, Receptionist, Pharmacy, and Patient
+            access operate under this plan.
           </p>
         </div>
 
         <Link
-          href="/receptionist/choose-plan"
+          href="/hospital/choose-plan"
           className="glass-btn-secondary h-10 px-4 text-xs"
         >
           <CreditCard className="size-3.5 text-[#00685F]" />
-          {sub.hasActivePlan ? "Change / Renew Plan" : "Choose Your Plan"}
+          {sub.hasActivePlan ? "Renew / Change Plan" : "Choose Your Plan"}
         </Link>
       </header>
 
@@ -187,16 +172,13 @@ export function MySubscriptionView({
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/70 pb-4">
           <div>
             <p className="text-xs font-bold text-[#475569] uppercase">
-              Active Plan
+              Current Plan
             </p>
             <h2 className="mt-1 font-heading text-3xl font-bold text-[#0F172A]">
               {plan ? plan.name : "No Active Plan"}
             </h2>
-            <p className="mt-1 text-xs font-bold text-[#00685F]">
-              Billing Mode: {BILLING_MODE_LABEL[sub.billingMode]}
-            </p>
             {sub.paymentRef && (
-              <p className="mt-0.5 font-mono text-[11px] text-[#475569]">
+              <p className="mt-1 font-mono text-[11px] text-[#475569]">
                 Ref: {sub.paymentRef}
               </p>
             )}
@@ -262,121 +244,62 @@ export function MySubscriptionView({
         </div>
       </section>
 
-      {/* Bed Booking Module Add-on Card (ONLY shown if hospital configured normal ward beds) */}
-      {sub.hospitalHasNormalBeds && (
-        <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <BedDouble className="size-5 text-[#00685F]" />
-              <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
-                {BED_BOOKING_ADDON_CONFIG.name}
-              </h3>
-              <span
-                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
-                  sub.hasBedBooking
-                    ? "bg-[#00685F] text-white"
-                    : "bg-amber-100 text-amber-900"
-                }`}
-              >
-                {sub.hasBedBooking ? "UNLOCKED" : "LOCKED"}
-              </span>
-            </div>
-            <p className="max-w-xl text-xs text-[#475569]">
-              {BED_BOOKING_ADDON_CONFIG.description}
-            </p>
-            {sub.hasBedBooking && sub.bedBookingPurchasedAt && (
-              <p className="font-mono text-[11px] text-[#00685F]">
-                Activated on {fmtDate(sub.bedBookingPurchasedAt)}
-              </p>
-            )}
+      {/* ICU Module Add-on Card (always visible) */}
+      <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <HeartPulse className="size-5 text-[#E11D48]" />
+            <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
+              {ICU_ADDON_CONFIG.name}
+            </h3>
+            <span
+              className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                sub.hasIcu
+                  ? "bg-[#00685F] text-white"
+                  : "bg-amber-100 text-amber-900"
+              }`}
+            >
+              {sub.hasIcu ? "UNLOCKED" : "LOCKED"}
+            </span>
           </div>
-
-          {sub.hasBedBooking ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-4 py-2 text-xs font-bold text-[#003732]">
-              <CheckCircle2 className="size-4 text-[#00685F]" />
-              Bed Booking Active
-            </div>
-          ) : sub.hasActivePlan ? (
-            <button
-              type="button"
-              disabled={busyAddon !== null}
-              onClick={() => void handleBuyAddon("BED_BOOKING")}
-              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
-            >
-              <CreditCard className="size-4" />
-              {busyAddon === "BED_BOOKING"
-                ? "Processing..."
-                : `Buy Bed Booking (+${formatSubscriptionPrice(bedUpgradePrice)})`}
-            </button>
-          ) : (
-            <Link
-              href="/receptionist/choose-plan"
-              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
-            >
-              Activate Plan First
-            </Link>
-          )}
-        </section>
-      )}
-
-      {/* Emergency & ICU Module Add-on Card (independent; ONLY shown if hospital configured ICU beds) */}
-      {sub.hospitalHasIcuBeds && (
-        <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <HeartPulse className="size-5 text-[#E11D48]" />
-              <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
-                {ICU_ADDON_CONFIG.name}
-              </h3>
-              <span
-                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
-                  sub.hasIcu
-                    ? "bg-[#00685F] text-white"
-                    : "bg-amber-100 text-amber-900"
-                }`}
-              >
-                {sub.hasIcu ? "UNLOCKED" : "LOCKED"}
-              </span>
-            </div>
-            <p className="max-w-xl text-xs text-[#475569]">
-              {ICU_ADDON_CONFIG.description}
+          <p className="max-w-xl text-xs text-[#475569]">
+            {ICU_ADDON_CONFIG.description}
+          </p>
+          {sub.hasIcu && sub.icuPurchasedAt && (
+            <p className="font-mono text-[11px] text-[#00685F]">
+              Activated on {fmtDate(sub.icuPurchasedAt)}
             </p>
-            {sub.hasIcu && sub.icuPurchasedAt && (
-              <p className="font-mono text-[11px] text-[#00685F]">
-                Activated on {fmtDate(sub.icuPurchasedAt)}
-              </p>
-            )}
-          </div>
-
-          {sub.hasIcu ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-4 py-2 text-xs font-bold text-[#003732]">
-              <CheckCircle2 className="size-4 text-[#00685F]" />
-              Emergency &amp; ICU Active
-            </div>
-          ) : sub.hasActivePlan ? (
-            <button
-              type="button"
-              disabled={busyAddon !== null}
-              onClick={() => void handleBuyAddon("ICU")}
-              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
-            >
-              <CreditCard className="size-4" />
-              {busyAddon === "ICU"
-                ? "Processing..."
-                : `Buy Emergency & ICU (+${formatSubscriptionPrice(icuUpgradePrice)})`}
-            </button>
-          ) : (
-            <Link
-              href="/receptionist/choose-plan"
-              className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
-            >
-              Activate Plan First
-            </Link>
           )}
-        </section>
-      )}
+        </div>
 
-      {/* Operation Theater (OT) Module Add-on Card (independent; ONLY shown if hospital configured OT rooms) */}
+        {sub.hasIcu ? (
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#00685F]/35 bg-[#E6F4F1] px-4 py-2 text-xs font-bold text-[#003732]">
+            <CheckCircle2 className="size-4 text-[#00685F]" />
+            ICU Module Active
+          </div>
+        ) : sub.hasActivePlan ? (
+          <button
+            type="button"
+            disabled={busyAddon !== null}
+            onClick={() => void handleBuyAddon("ICU")}
+            className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
+          >
+            <CreditCard className="size-4" />
+            {busyAddon === "ICU"
+              ? "Processing..."
+              : `Buy ICU (+${formatSubscriptionPrice(icuUpgradePrice)})`}
+          </button>
+        ) : (
+          <Link
+            href="/hospital/choose-plan"
+            className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
+          >
+            Activate Plan First
+          </Link>
+        )}
+      </section>
+
+      {/* Operation Theater (OT) Module Add-on Card (only if OT rooms exist) */}
       {sub.hospitalHasOtRooms && (
         <section className="glass-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
           <div className="space-y-1">
@@ -420,11 +343,11 @@ export function MySubscriptionView({
               <CreditCard className="size-4" />
               {busyAddon === "OT"
                 ? "Processing..."
-                : `Buy Operation Theater (+${formatSubscriptionPrice(otUpgradePrice)})`}
+                : `Buy OT (+${formatSubscriptionPrice(otUpgradePrice)})`}
             </button>
           ) : (
             <Link
-              href="/receptionist/choose-plan"
+              href="/hospital/choose-plan"
               className="glass-btn-solid h-11 shrink-0 px-6 text-xs"
             >
               Activate Plan First

@@ -330,10 +330,6 @@ function evaluateEntitlements(
         : "ACTIVE";
 
   const hasActivePlan = effectiveStatus === "ACTIVE";
-  const bedAddon =
-    latestSub.addons.find(
-      (addon) => addon.addonCode === SubscriptionAddonCode.BED_BOOKING
-    ) ?? null;
   const icuAddon =
     latestSub.addons.find(
       (addon) => addon.addonCode === SubscriptionAddonCode.ICU
@@ -343,9 +339,9 @@ function evaluateEntitlements(
       (addon) => addon.addonCode === SubscriptionAddonCode.OT
     ) ?? null;
 
-  // Dual Gate per module: BOTH active paid add-on AND matching infrastructure configured on hospital
-  const hasBedBookingAddon = hasActivePlan && Boolean(bedAddon);
-  const hasBedBooking = hasBedBookingAddon && hospitalHasNormalBeds;
+  // Bed Booking is locked in the core plan for every active hospital subscription
+  const hasBedBookingAddon = hasActivePlan;
+  const hasBedBooking = hasActivePlan && hospitalHasNormalBeds;
 
   const hasIcuAddon = hasActivePlan && Boolean(icuAddon);
   const hasIcu = hasIcuAddon && hospitalHasIcuBeds;
@@ -375,14 +371,14 @@ function evaluateEntitlements(
     planCode: latestSub.planCode,
     status: effectiveStatus,
     basePrice: latestSub.basePrice,
-    bedBookingAddonPrice: bedAddon?.price ?? 0,
+    bedBookingAddonPrice: 0,
     icuAddonPrice: icuAddon?.price ?? 0,
     otAddonPrice: otAddon?.price ?? 0,
     totalPrice: latestSub.totalPrice,
     hasBedBookingAddon,
     hospitalHasNormalBeds,
     hasBedBooking,
-    bedBookingPurchasedAt: bedAddon ? bedAddon.purchasedAt : null,
+    bedBookingPurchasedAt: hasActivePlan ? latestSub.startsAt : null,
     hasIcuAddon,
     hospitalHasIcuBeds,
     hasIcu,
@@ -439,9 +435,49 @@ export async function hospitalHasOtAccess(
   return hospitalHasModule(hospitalId, SubscriptionAddonCode.OT);
 }
 
+async function ensureStarterIcuBedsForHospital(
+  hospitalId: string
+): Promise<void> {
+  const existing = await prisma.hospitalBed.count({
+    where: { hospitalId, wardType: BedType.ICU },
+  });
+  if (existing > 0) return;
+
+  await prisma.$transaction(async (tx) => {
+    const cat = await tx.bed.upsert({
+      where: { hospitalId_type: { hospitalId, type: BedType.ICU } },
+      update: { totalCount: 4, status: BedStatus.AVAILABLE },
+      create: {
+        hospitalId,
+        bedNumber: "ICU",
+        ward: "ICU Ward",
+        type: BedType.ICU,
+        pricePerDay: 9500,
+        totalCount: 4,
+        occupiedCount: 0,
+        maintenanceCount: 0,
+        status: BedStatus.AVAILABLE,
+      },
+      select: { id: true },
+    });
+
+    const rows = Array.from({ length: 4 }, (_, idx) => ({
+      hospitalId,
+      categoryBedId: cat.id,
+      bedNumber: formatPhysicalBedNumber(BedType.ICU, idx + 1),
+      wardType: BedType.ICU,
+      wardLabel: "ICU Ward",
+      pricePerDay: 9500,
+      status: BedStatus.AVAILABLE,
+    }));
+    await tx.hospitalBed.createMany({ data: rows, skipDuplicates: true });
+  });
+}
+
 export async function activateSubscriptionPlan(params: {
   hospitalId: string;
   userId: string;
+  actorRole?: Role;
   planCode: SubscriptionPlanCode;
   includeBedBooking?: boolean;
   includeIcu?: boolean;
@@ -451,17 +487,15 @@ export async function activateSubscriptionPlan(params: {
   const includeIcu = Boolean(params.includeIcu);
   const includeOt = Boolean(params.includeOt);
 
-  if (includeBedBooking || includeIcu || includeOt) {
+  if (includeOt) {
     const raw = await fetchRawHospitalEntitlementsUncached(params.hospitalId);
-    if (includeBedBooking && !raw.hospitalHasNormalBeds) {
-      throw new Error("HOSPITAL_NO_NORMAL_BEDS");
-    }
-    if (includeIcu && !raw.hospitalHasIcuBeds) {
-      throw new Error("HOSPITAL_NO_ICU_BEDS");
-    }
-    if (includeOt && !raw.hospitalHasOtRooms) {
+    if (!raw.hospitalHasOtRooms) {
       throw new Error("HOSPITAL_NO_OT_ROOMS");
     }
+  }
+
+  if (includeIcu) {
+    await ensureStarterIcuBedsForHospital(params.hospitalId);
   }
 
   const now = new Date();
@@ -555,7 +589,7 @@ export async function activateSubscriptionPlan(params: {
     await tx.auditLog.create({
       data: {
         actorId: params.userId,
-        actorRole: Role.RECEPTIONIST,
+        actorRole: params.actorRole ?? Role.HOSPITAL,
         action: "SUBSCRIPTION_ACTIVATED",
         entityType: "Subscription",
         entityId: created.id,
@@ -589,6 +623,7 @@ export async function activateSubscriptionPlan(params: {
 export async function purchaseSubscriptionAddon(params: {
   hospitalId: string;
   userId: string;
+  actorRole?: Role;
   addonCode: SubscriptionAddonCode;
 }): Promise<HospitalSubscriptionState> {
   // Always read uncached DB state before mutating to prevent races
@@ -607,11 +642,11 @@ export async function purchaseSubscriptionAddon(params: {
       throw new Error("ADDON_ALREADY_ACTIVE");
     }
   } else if (params.addonCode === SubscriptionAddonCode.ICU) {
-    if (!current.hospitalHasIcuBeds) {
-      throw new Error("HOSPITAL_NO_ICU_BEDS");
-    }
     if (current.hasIcuAddon) {
       throw new Error("ICU_ALREADY_ACTIVE");
+    }
+    if (!current.hospitalHasIcuBeds) {
+      await ensureStarterIcuBedsForHospital(params.hospitalId);
     }
   } else if (params.addonCode === SubscriptionAddonCode.OT) {
     if (!current.hospitalHasOtRooms) {
@@ -656,7 +691,7 @@ export async function purchaseSubscriptionAddon(params: {
     await tx.auditLog.create({
       data: {
         actorId: params.userId,
-        actorRole: Role.RECEPTIONIST,
+        actorRole: params.actorRole ?? Role.HOSPITAL,
         action:
           params.addonCode === SubscriptionAddonCode.ICU
             ? "SUBSCRIPTION_ICU_PURCHASED"

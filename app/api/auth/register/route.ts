@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { type AppRole, ROLE_HOME_PATH } from "@/lib/auth/constants";
@@ -7,9 +8,33 @@ import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
 import { attachSessionCookie, createDbSession } from "@/lib/auth/session";
 import { mergeMatchingWalkInsIntoAppUser } from "@/lib/services/patient-identity";
 import { getPatientAboutMeProfile } from "@/lib/services/patient-profile";
-import { getHospitalSubscriptionState } from "@/lib/services/subscriptions";
+import {
+  getHospitalSubscriptionState,
+  seedStarterBedsForHospital,
+} from "@/lib/services/subscriptions";
 import { registerSchema } from "@/lib/validators/auth";
-import { Prisma, StaffDepartment } from "@/lib/generated/prisma/client";
+import {
+  HospitalApprovalStatus,
+  Prisma,
+  Role,
+  StaffDepartment,
+} from "@/lib/generated/prisma/client";
+
+const ALLOWED_INVITE_STAFF_ROLES = new Set<Role>([
+  Role.DOCTOR,
+  Role.RECEPTIONIST,
+  Role.PHARMACY,
+]);
+
+function slugifyHospitalName(name: string): string {
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  const suffix = randomBytes(3).toString("hex");
+  return `${base || "hospital"}-${suffix}`;
+}
 
 export async function POST(request: Request): Promise<NextResponse> {
   if (!verifySameOrigin(request)) {
@@ -66,53 +91,82 @@ export async function POST(request: Request): Promise<NextResponse> {
     const createdUser = await prisma.$transaction(async (tx) => {
       let hospitalId: string | null = null;
       let hospitalName: string | null = null;
+      let resolvedRole: Role;
 
-      if (data.role !== "PATIENT") {
-        const invite = await tx.hospitalInviteCode.findUnique({
-          where: { code: data.inviteCode! },
-          include: { hospital: { select: { id: true, name: true, isConnected: true } } },
-        });
+      // Case 1: Hospital Owner Account (no invite code needed)
+      if (data.role === "HOSPITAL") {
+        resolvedRole = Role.HOSPITAL;
 
-        if (
-          !invite ||
-          !invite.isActive ||
-          !invite.hospital.isConnected ||
-          invite.role !== data.role ||
-          (invite.expiresAt && invite.expiresAt <= new Date()) ||
-          invite.usedCount >= invite.maxUses
-        ) {
-          throw new Error("INVALID_INVITE_CODE");
-        }
-
-        // Atomic conditional increment prevents race conditions on maxUses
-        const updated = await tx.hospitalInviteCode.updateMany({
-          where: {
-            id: invite.id,
-            isActive: true,
-            usedCount: { lt: invite.maxUses },
+        const user = await tx.user.create({
+          data: {
+            email: data.email,
+            passwordHash,
+            name: data.name,
+            phone: data.phone || null,
+            role: Role.HOSPITAL,
           },
-          data: { usedCount: { increment: 1 } },
         });
 
-        if (updated.count !== 1) {
-          throw new Error("INVALID_INVITE_CODE");
-        }
+        const hospital = await tx.hospital.create({
+          data: {
+            name: data.hospitalName!,
+            slug: slugifyHospitalName(data.hospitalName!),
+            phone: data.phone!,
+            email: data.email,
+            description: "Connected hospital managed via Clienexa Hospital Dashboard.",
+            specialties: ["General Medicine", "Emergency"],
+            addressLine: data.address!,
+            area: "Main Campus",
+            city: "India",
+            state: "Gujarat",
+            postalCode: "380001",
+            latitude: 23.0225,
+            longitude: 72.5714,
+            isConnected: true,
+            approvalStatus: HospitalApprovalStatus.APPROVED,
+            submittedByName: data.name,
+            submittedByEmail: data.email,
+            reviewedAt: new Date(),
+            ownerId: user.id,
+          },
+          select: { id: true, name: true },
+        });
 
-        hospitalId = invite.hospital.id;
-        hospitalName = invite.hospital.name;
+        hospitalId = hospital.id;
+        hospitalName = hospital.name;
+
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            actorRole: Role.HOSPITAL,
+            action: "HOSPITAL_ACCOUNT_REGISTERED",
+            entityType: "Hospital",
+            entityId: hospital.id,
+            metadata: {
+              hospitalId: hospital.id,
+              hospitalName: hospital.name,
+              ownerEmail: data.email,
+            },
+          },
+        });
+
+        return { user, hospitalId, hospitalName, isNewHospital: true };
       }
 
-      const user = await tx.user.create({
-        data: {
-          email: data.email,
-          passwordHash,
-          name: data.name,
-          phone: data.phone || null,
-          role: data.role,
-        },
-      });
-
+      // Case 2: Public Patient Registration (unchanged)
       if (data.role === "PATIENT") {
+        resolvedRole = Role.PATIENT;
+
+        const user = await tx.user.create({
+          data: {
+            email: data.email,
+            passwordHash,
+            name: data.name,
+            phone: data.phone || null,
+            role: Role.PATIENT,
+          },
+        });
+
         await tx.patientProfile.create({
           data: { userId: user.id },
         });
@@ -121,7 +175,114 @@ export async function POST(request: Request): Promise<NextResponse> {
           name: data.name,
           phone: data.phone || null,
         });
-      } else if (data.role === "DOCTOR" && hospitalId) {
+
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            actorRole: Role.PATIENT,
+            action: "USER_REGISTERED",
+            entityType: "User",
+            entityId: user.id,
+            metadata: {
+              role: Role.PATIENT,
+              hospitalId: null,
+              viaInviteCode: false,
+            },
+          },
+        });
+
+        return {
+          user,
+          hospitalId: null,
+          hospitalName: null,
+          isNewHospital: false,
+        };
+      }
+
+      // Case 3: Hospital Staff Registration (role & hospital strictly derived from invite code!)
+      const now = new Date();
+      const invite = await tx.hospitalInviteCode.findUnique({
+        where: { code: data.inviteCode! },
+        include: {
+          hospital: {
+            select: {
+              id: true,
+              name: true,
+              isConnected: true,
+              approvalStatus: true,
+            },
+          },
+        },
+      });
+
+      if (
+        !invite ||
+        !invite.isActive ||
+        !ALLOWED_INVITE_STAFF_ROLES.has(invite.role) ||
+        (!invite.hospital.isConnected &&
+          invite.hospital.approvalStatus !== HospitalApprovalStatus.APPROVED) ||
+        (invite.expiresAt && invite.expiresAt <= now) ||
+        invite.usedCount >= invite.maxUses
+      ) {
+        throw new Error("INVALID_INVITE_CODE");
+      }
+
+      // If the user explicitly picked a staff role, the code must match that role
+      if (
+        (data.role === "DOCTOR" ||
+          data.role === "RECEPTIONIST" ||
+          data.role === "PHARMACY") &&
+        invite.role !== data.role
+      ) {
+        throw new Error(`ROLE_CODE_MISMATCH:${invite.role}:${data.role}`);
+      }
+
+      // Invite code determines the exact hospital & role on the server
+      resolvedRole = invite.role;
+      hospitalId = invite.hospital.id;
+      hospitalName = invite.hospital.name;
+
+      // Require doctor clinical details when the code resolves to DOCTOR
+      if (resolvedRole === Role.DOCTOR) {
+        if (
+          !data.specialization ||
+          !data.qualification ||
+          !data.licenseNumber
+        ) {
+          throw new Error("MISSING_DOCTOR_DETAILS");
+        }
+      }
+
+      const user = await tx.user.create({
+        data: {
+          email: data.email,
+          passwordHash,
+          name: data.name,
+          phone: data.phone || null,
+          role: resolvedRole,
+        },
+      });
+
+      // Atomic conditional consumption ensures single-use codes cannot be reused even under concurrency
+      const consumed = await tx.hospitalInviteCode.updateMany({
+        where: {
+          id: invite.id,
+          isActive: true,
+          usedCount: { lt: invite.maxUses },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+        data: {
+          usedCount: { increment: 1 },
+          usedAt: now,
+          usedByUserId: user.id,
+        },
+      });
+
+      if (consumed.count !== 1) {
+        throw new Error("INVALID_INVITE_CODE");
+      }
+
+      if (resolvedRole === Role.DOCTOR) {
         await tx.doctorProfile.create({
           data: {
             userId: user.id,
@@ -135,15 +296,15 @@ export async function POST(request: Request): Promise<NextResponse> {
           },
         });
       } else if (
-        (data.role === "RECEPTIONIST" || data.role === "PHARMACY") &&
-        hospitalId
+        resolvedRole === Role.RECEPTIONIST ||
+        resolvedRole === Role.PHARMACY
       ) {
         await tx.staffProfile.create({
           data: {
             userId: user.id,
             hospitalId,
             department:
-              data.role === "RECEPTIONIST"
+              resolvedRole === Role.RECEPTIONIST
                 ? StaffDepartment.RECEPTION
                 : StaffDepartment.PHARMACY,
           },
@@ -153,20 +314,26 @@ export async function POST(request: Request): Promise<NextResponse> {
       await tx.auditLog.create({
         data: {
           actorId: user.id,
-          actorRole: user.role,
+          actorRole: resolvedRole,
           action: "USER_REGISTERED",
           entityType: "User",
           entityId: user.id,
           metadata: {
-            role: user.role,
+            role: resolvedRole,
             hospitalId,
-            viaInviteCode: data.role !== "PATIENT",
+            viaInviteCode: true,
+            inviteCode: invite.code,
           },
         },
       });
 
-      return { user, hospitalId, hospitalName };
+      return { user, hospitalId, hospitalName, isNewHospital: false };
     });
+
+    // Provision default starter beds for brand-new Hospital accounts (ICU remains hidden/locked until ICU addon is paid)
+    if (createdUser.isNewHospital && createdUser.hospitalId) {
+      await seedStarterBedsForHospital(createdUser.hospitalId);
+    }
 
     const role = createdUser.user.role as AppRole;
     const session = await createDbSession(createdUser.user.id, role, {
@@ -175,7 +342,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
 
     let redirectTo = ROLE_HOME_PATH[role];
-    if (role === "PATIENT") {
+    if (role === "HOSPITAL") {
+      redirectTo = "/hospital/choose-plan";
+    } else if (role === "PATIENT") {
       const profile = await getPatientAboutMeProfile(createdUser.user.id);
       if (!profile?.isComplete) {
         redirectTo = "/patient/profile?setup=1";
@@ -186,10 +355,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     ) {
       const sub = await getHospitalSubscriptionState(createdUser.hospitalId);
       if (!sub.hasActivePlan) {
-        redirectTo =
-          role === "RECEPTIONIST"
-            ? "/receptionist/choose-plan"
-            : "/subscription-required";
+        redirectTo = "/subscription-required";
       }
     }
 
@@ -211,13 +377,33 @@ export async function POST(request: Request): Promise<NextResponse> {
     attachSessionCookie(response, session.cookieValue, session.expiresAt);
     return response;
   } catch (error: unknown) {
+    if (error instanceof Error && error.message.startsWith("ROLE_CODE_MISMATCH:")) {
+      const [, actualRole, selectedRole] = error.message.split(":");
+      return NextResponse.json(
+        {
+          error: `This code is for ${actualRole}, not ${selectedRole}. Select ${actualRole} in the menu or use a ${selectedRole} code.`,
+        },
+        { status: 403 }
+      );
+    }
+
     if (error instanceof Error && error.message === "INVALID_INVITE_CODE") {
       return NextResponse.json(
         {
           error:
-            "Invalid, expired, or role-mismatched hospital invite code. Contact your hospital administrator.",
+            "Invalid, already used, expired, or disabled hospital code. Ask your hospital owner for a new code.",
         },
         { status: 403 }
+      );
+    }
+
+    if (error instanceof Error && error.message === "MISSING_DOCTOR_DETAILS") {
+      return NextResponse.json(
+        {
+          error:
+            "Specialization, qualification, and medical license number are required for doctor registration.",
+        },
+        { status: 400 }
       );
     }
 
